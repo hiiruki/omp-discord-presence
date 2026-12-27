@@ -138,6 +138,7 @@ export const startSession = async ({
 	const handlers: Record<string, Handler> = {};
 	let command: Command | undefined;
 	const notes: string[] = [];
+	const intervals: NodeJS.Timeout[] = [];
 	/** Labels (prefixes) the settings menu picks next; it closes when the queue runs out. */
 	const menuPicks: string[] = [];
 	factory({
@@ -155,7 +156,8 @@ export const startSession = async ({
 		agent: { kind },
 		model,
 		getContextUsage: () => ({ tokens: 4200, contextWindow: 200_000, percent: 2.1 }),
-		setInterval: () => 0,
+		// Like omp: cleared when the session ends.
+		setInterval: (callback: () => void, ms: number) => intervals.push(setInterval(callback, ms)),
 		clearTimer: () => {},
 		ui: {
 			notify: (message: string) => notes.push(message),
@@ -169,6 +171,10 @@ export const startSession = async ({
 		await handlers[name]?.({ type: name, ...event }, ctx);
 	};
 	await emit("session_start");
+	const shutdown = () => {
+		for (const interval of intervals) clearInterval(interval);
+		return emit("session_shutdown");
+	};
 	return {
 		emit,
 		notes,
@@ -178,6 +184,6 @@ export const startSession = async ({
 			return command!.handler("settings", ctx);
 		},
 		complete: (prefix: string) => command!.getArgumentCompletions?.(prefix)?.map((item) => item.value) ?? null,
-		shutdown: () => emit("session_shutdown"),
+		shutdown,
 	};
 };

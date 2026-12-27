@@ -1142,6 +1142,9 @@ export default function discordPresence(pi: ExtensionAPI) {
 		// omp emits no model/effort change event; poll the live selection so a switch shows without a prompt.
 		let lastEffort = pi.getThinkingLevel();
 		ctx.setInterval(() => {
+			// Backstop for the settings watcher: macOS drops queued events when this process opens or closes another
+			// watcher, and a missed `hide` would keep sending the project's name.
+			void applyGlobalState(readGlobalState());
 			const model = ctx.model;
 			const effort = pi.getThinkingLevel();
 			if (model?.provider === presence.model?.provider && model?.id === presence.model?.id && effort === lastEffort) return;

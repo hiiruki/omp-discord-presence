@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - **Windows:** a hidden project's name was sent to Discord when omp opened the folder with different upper or lower case, e.g. `c:\work\secret` for `C:\Work\Secret`. Per-project settings were skipped the same way. This is the 0.5.2 macOS fix, now on Windows too.
+- **macOS:** an open omp session could miss a settings change made in another session, including `hide`, and keep showing the old status. Sessions now also check the settings every 3 seconds.
 
 ## [0.5.2] - 2026-12-27
 

@@ -197,7 +197,7 @@ flowchart TD
     E1 & E2 & E3 & E6 & E7 & E8 --> P
     SA --> SC --> P
     E4 -- "on / off / hide / show / settings" --> S
-    S -- "file watcher<br/>(all sessions)" --> EF --> P
+    S -- "file watcher + 3 s check<br/>(all sessions)" --> EF --> P
     P --> T --> RC -- "yes" --> B
     V & M & L & G & BR & A & OS --> B
     B -- "SET_ACTIVITY<br/>details · state · logo · button · party" --> RPC["IPC client"]
