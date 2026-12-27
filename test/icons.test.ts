@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MODEL_ICON_RULES, PROVIDER_ICON_RULES } from "../extensions/model-icons.generated.ts";
+import { MODEL_ICON_RULES, PROVIDER_ICON_RULES } from "../src/model-icons.generated.ts";
 
 const ASSETS = join(import.meta.dir, "../assets/models");
 const shipped = new Set(readdirSync(ASSETS).map((file) => file.replace(/\.png$/, "")));

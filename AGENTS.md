@@ -8,15 +8,31 @@ An omp (oh-my-pi) extension that shows the omp session as Discord Rich Presence.
 
 | Path | What | Edit by hand? |
 | --- | --- | --- |
-| `extensions/discord-presence.ts` | the extension (default export = omp factory; named exports are test seams) | yes |
-| `extensions/discord-ipc.ts` | minimal client for Discord's local IPC protocol (handshake, `SET_ACTIVITY`) | yes |
-| `extensions/model-icons.generated.ts` | lobe-icons model/provider logo rules | no, `pnpm sync-icons` |
+| `extensions/discord-presence.ts` | the entry omp loads: turns omp's events into calls on the session, nothing else | yes |
+| `src/` | the plugin itself, one module per job, see [Source layout](#source-layout) | yes |
+| `src/model-icons.generated.ts` | lobe-icons model/provider logo rules | no, `pnpm sync-icons` |
 | `assets/models/*.png` | logos, uploaded as Discord Art Assets; repo only, not in the npm package (the README links them on GitHub) | no, `pnpm sync-icons` |
 | `scripts/sync-model-icons.ts` | regenerates the two above and the README logo tables | yes |
 | `bin/npiperelay.exe` | vendored WSL→Windows pipe relay (MIT, v0.1.0) | no |
 | `test/` | bun:test suite, fake Discord, fake omp session | yes |
 | `.github/workflows/` | `ci.yml` (checks), `release.yml` (publish on tag) | yes |
 | `CHANGELOG.md` | Keep a Changelog, one entry per user-visible change | yes |
+
+### Source layout
+
+| Module | Job |
+| --- | --- |
+| `session.ts` | the main session: holds the state, applies settings, decides when to update |
+| `agent-activity.ts`, `idle-clock.ts` | what the agent is doing; when an idle session turns away or is cleared |
+| `activity.ts` | builds what Discord shows from plain values; **the one place that decides what is private** |
+| `project.ts`, `git.ts`, `github.ts` | the project's branch, and whether its repo is public |
+| `settings.ts` | the settings file, hidden projects and per-project overrides |
+| `discord-connection.ts` | connecting, reconnecting and the update throttle |
+| `discord-ipc.ts`, `wsl-bridge.ts` | Discord's local IPC protocol (handshake, `SET_ACTIVITY`); the relay to Windows under WSL |
+| `discord-app.ts`, `model-icons.ts` | the Discord application's name, icon and Art Assets; the logo for a model |
+| `command.ts`, `settings-menu.ts`, `status-report.ts` | `/discord-presence` and its two screens |
+| `subagents.ts`, `open-sessions.ts` | the counts shared within the process, and across omp processes |
+| `files.ts` | atomic JSON writes, JSON reads, directory watching |
 
 ## Tooling
 
@@ -34,7 +50,7 @@ pnpm sync-icons                            # after bumping lobe-icons or @oh-my-
 ## Code rules
 
 - **Never crash omp.** Extensions run in omp's process, and an unhandled rejection or a throwing timer callback kills the user's session. So:
-  - give every async side effect a `.catch`, including fire-and-forget ones like `closeClient`;
+  - give every async side effect a `.catch`, including fire-and-forget ones;
   - give every socket and child process an `error` handler;
   - `unref()` raw timers;
   - prefer `ctx.setInterval` for periodic work.
@@ -45,9 +61,9 @@ pnpm sync-icons                            # after bumping lobe-icons or @oh-my-
   - anything when presence is off.
 
   New fields that could leak something need a setting, and are off by default if they're sensitive.
-- **Respect Discord's rate limit.** All updates go through `schedulePresenceUpdate` (0.75 s debounce, 4 s spacing). Never call `rpc.setActivity` directly.
+- **Respect Discord's rate limit.** All updates go through `DiscordConnection.update` (0.75 s debounce, 4 s spacing). Never call `setActivity` directly.
 - **Only the main session talks to Discord.** Subagent sessions only report to the shared counter.
-- **Settings** live in `discord-presence-state.json` under `getAgentDir()` (profile-aware). Add new settings to `GlobalState`, `DEFAULT_STATE`, `readGlobalState` (validate the value), the settings menu, `/discord-presence status` and the README settings table.
+- **Settings** live in `discord-presence-state.json` under `getAgentDir()` (profile-aware). Add new settings to `Settings`, `DEFAULT_SETTINGS`, `readSettingsFile` (validate the value), the settings menu, `/discord-presence status` and the README settings table.
 - **Host packages** (`@oh-my-pi/*`) are optional peers resolved from the running omp. Never bundle them or add them to `dependencies`.
 - **Comments** explain why, not what.
 
@@ -131,7 +147,7 @@ Rules:
 
 - **Dependabot** opens PRs weekly: grouped minor/patch for dev tooling, `@oh-my-pi/*` in lockstep, and majors one per package.
 - **Merging:** merge once CI is green. If a major breaks the checks, fix the code in a `chore(deps)` commit on `main`. Dependabot then closes its PR as superseded.
-- **No runtime dependencies.** Keep it that way: the Discord IPC client is our own (`extensions/discord-ipc.ts`). Don't add a dependency for a few lines of code.
+- **No runtime dependencies.** Keep it that way: the Discord IPC client is our own (`src/discord-ipc.ts`). Don't add a dependency for a few lines of code.
 
 ## Discord application
 

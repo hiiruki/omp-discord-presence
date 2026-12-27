@@ -251,8 +251,7 @@ If the session that owns the WSL bridge exits, the other sessions lose their con
 
 ```mermaid
 stateDiagram-v2
-    [*] --> offline: plugin loaded
-    offline --> idle: session_start
+    [*] --> idle: session_start
     idle --> working: agent_start
     working --> tool: tool_execution_start
     tool --> tool: another tool starts / ends<br/>while one is still running
@@ -278,7 +277,6 @@ stateDiagram-v2
 
 | Status | Text on Discord |
 | --- | --- |
-| `offline` | starting |
 | `idle` | idle |
 | `away` | away (idle for the away time, 15 minutes by default) |
 | `working` | thinking |
@@ -485,9 +483,9 @@ Releases are published by GitHub Actions (`.github/workflows/release.yml`) when 
 
 The `npm` environment is created in the GitHub repo on the first run. Add required reviewers to it under **Settings → Environments** if releases should wait for approval. Publishing by hand still works with `npm publish`.
 
-The package ships only `extensions/`, `bin/` and `CHANGELOG.md` (plus `README.md`, `LICENSE` and `package.json`, which npm always includes), about 0.8 MB. The logo PNGs in `assets/models/` stay in the repo: they're only needed to upload Art Assets, and the README links to them on GitHub. `@oh-my-pi/pi-coding-agent` and `@oh-my-pi/pi-utils` are optional peers resolved from the running omp, so installing the plugin doesn't pull a second copy of omp.
+The package ships only `extensions/`, `src/`, `bin/` and `CHANGELOG.md` (plus `README.md`, `LICENSE` and `package.json`, which npm always includes), about 0.8 MB. The logo PNGs in `assets/models/` stay in the repo: they're only needed to upload Art Assets, and the README links to them on GitHub. `@oh-my-pi/pi-coding-agent` and `@oh-my-pi/pi-utils` are optional peers resolved from the running omp, so installing the plugin doesn't pull a second copy of omp.
 
-Changes to the Discord application (name, icon, Art Assets) reach every user immediately, with no release. New logo rules in `extensions/model-icons.generated.ts` still need a release.
+Changes to the Discord application (name, icon, Art Assets) reach every user immediately, with no release. New logo rules in `src/model-icons.generated.ts` still need a release.
 
 ## Discord application (maintainer setup)
 
@@ -707,7 +705,7 @@ The logos live in `assets/models/` (PNGs from [`@lobehub/icons-static-png`](http
 
 #### Updating the logos
 
-`extensions/model-icons.generated.ts`, `assets/models/` and the tables above are generated. Don't edit them by hand. Regenerate them after bumping `LOBE_ICONS_VERSION` / `STATIC_PNG_VERSION` in `scripts/sync-model-icons.ts`, or after updating `@oh-my-pi/pi-catalog` to refresh the omp catalog counts:
+`src/model-icons.generated.ts`, `assets/models/` and the tables above are generated. Don't edit them by hand. Regenerate them after bumping `LOBE_ICONS_VERSION` / `STATIC_PNG_VERSION` in `scripts/sync-model-icons.ts`, or after updating `@oh-my-pi/pi-catalog` to refresh the omp catalog counts:
 
 ```bash
 pnpm sync-icons

@@ -3,7 +3,7 @@
  * Regenerates the model logos from lobe-icons (https://github.com/lobehub/lobe-icons):
  *
  * - assets/models/<key>.png: every icon lobe's model/provider rules can select (upload these as Discord Art Assets)
- * - extensions/model-icons.generated.ts: lobe's model/provider keyword rules, in lobe's order
+ * - src/model-icons.generated.ts: lobe's model/provider keyword rules, in lobe's order
  * - README.md: the supported-logo tables between the model-icons markers, with omp catalog coverage
  *
  * Run after bumping LOBE_ICONS_VERSION / STATIC_PNG_VERSION or updating @oh-my-pi/pi-catalog:
@@ -18,7 +18,7 @@ const LOBE_ICONS_VERSION = "6.13.0";
 const STATIC_PNG_VERSION = "2.5.0";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ASSETS_DIR = join(ROOT, "assets/models");
-const GENERATED_FILE = join(ROOT, "extensions/model-icons.generated.ts");
+const GENERATED_FILE = join(ROOT, "src/model-icons.generated.ts");
 const README_FILE = join(ROOT, "README.md");
 const README_START = "<!-- model-icons:start -->";
 const README_END = "<!-- model-icons:end -->";

@@ -1,16 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-	DEFAULT_STATE,
-	effectiveSettings,
-	formatDuration,
-	GITHUB_REMOTE,
-	type GlobalState,
-	isProjectHidden,
-	modelIconKey,
-	readHeadBranch,
-} from "../extensions/discord-presence.ts";
+import { readHeadBranch } from "../src/git.ts";
+import { GITHUB_REMOTE } from "../src/github.ts";
+import { modelIconKey } from "../src/model-icons.ts";
+import { DEFAULT_SETTINGS, displaySettingsFor, isProjectHidden, type Settings } from "../src/settings.ts";
+import { formatDuration } from "../src/status-report.ts";
 import { removeDir, tempDir } from "./support.ts";
 
 describe("GitHub origin parsing", () => {
@@ -67,8 +62,8 @@ describe("model logo", () => {
 });
 
 describe("per-project settings", () => {
-	const state: GlobalState = {
-		...DEFAULT_STATE,
+	const state: Settings = {
+		...DEFAULT_SETTINGS,
 		showBranch: false,
 		projects: {
 			[resolve("/work/client")]: { showButton: false, showBranch: true },
@@ -77,7 +72,7 @@ describe("per-project settings", () => {
 	};
 
 	test("a project overrides only the settings it lists", () => {
-		expect(effectiveSettings(state, resolve("/work/client"))).toEqual({
+		expect(displaySettingsFor(state, resolve("/work/client"))).toEqual({
 			showModel: true,
 			showButton: false,
 			showBranch: true,
@@ -86,7 +81,7 @@ describe("per-project settings", () => {
 	});
 
 	test("the closest project wins; it does not inherit its parent's overrides", () => {
-		expect(effectiveSettings(state, resolve("/work/client/packages/api/src"))).toEqual({
+		expect(displaySettingsFor(state, resolve("/work/client/packages/api/src"))).toEqual({
 			showModel: false,
 			showButton: true,
 			showBranch: false,
@@ -95,7 +90,7 @@ describe("per-project settings", () => {
 	});
 
 	test("a sibling folder sharing a name prefix is not covered", () => {
-		expect(effectiveSettings(state, resolve("/work/client-old"))).toEqual({
+		expect(displaySettingsFor(state, resolve("/work/client-old"))).toEqual({
 			showModel: true,
 			showButton: true,
 			showBranch: false,

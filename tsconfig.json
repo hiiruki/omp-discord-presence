@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["node", "bun"]
   },
-  "include": ["extensions/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
+  "include": ["extensions/**/*.ts", "src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
 }

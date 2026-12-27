@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { once } from "node:events";
 import { createServer, type Server, type Socket } from "node:net";
-import { connectDiscordIpc, discordIpcPath } from "../extensions/discord-ipc.ts";
+import { connectDiscordIpc, discordIpcPath } from "../src/discord-ipc.ts";
 import { fakeDiscord, frame, removeDir, tempDir } from "./support.ts";
 
 // A Discord that misbehaves in the ways the real one may: split and merged frames, pings, refusals, drops.
