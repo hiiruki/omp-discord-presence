@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-27
+
 ### Security
 
 - **Private repo names** could reach Discord in three cases, all hidden now:
@@ -140,7 +142,8 @@ First release on npm, ported from the pi `pi-discord-presence` extension to omp 
 - **`/discord-presence status`:** what Discord receives, the connection path, and why a logo or button is missing.
 - **WSL:** a bundled `npiperelay.exe` bridge, so no `socat` relay is needed. Sessions share one bridge, and another session takes it over when its owner exits.
 
-[Unreleased]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.0...v0.5.1
