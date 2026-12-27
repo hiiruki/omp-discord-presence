@@ -121,8 +121,15 @@ const normalizeProjectName = (cwd: string): string => {
 	return parts.at(-1) ?? "omp session";
 };
 
-const coversPath = (cwd: string, project: string) =>
-	cwd === project || cwd.startsWith(project.endsWith(sep) ? project : project + sep);
+// On macOS, names that differ only in case or Unicode form are the same folder, and omp keeps a path as it was typed
+// (`omp --cwd`, `/move`). Compared as is, a hidden project's name would leak.
+const foldPath = (path: string) => (process.platform === "darwin" ? path.normalize("NFC").toLowerCase() : path);
+
+const coversPath = (cwd: string, project: string) => {
+	const dir = foldPath(cwd);
+	const root = foldPath(project);
+	return dir === root || dir.startsWith(root.endsWith(sep) ? root : root + sep);
+};
 
 const isProjectHidden = (cwd: string, hiddenProjects: string[]): boolean =>
 	hiddenProjects.some((project) => coversPath(cwd, project));

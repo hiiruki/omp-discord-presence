@@ -144,6 +144,22 @@ describe("privacy", () => {
 		TIMEOUT,
 	);
 
+	test.skipIf(process.platform !== "darwin")(
+		"on macOS a hidden project stays hidden when its path is typed in another case or Unicode form",
+		async () => {
+			const parent = tempDir("odp-case-");
+			const dir = join(parent, "Café-Client".normalize("NFC"));
+			mkdirSync(dir);
+			writeFileSync(STATE_FILE, JSON.stringify({ hiddenProjects: [dir] }));
+			track(await startSession({ cwd: join(parent, "café-client".normalize("NFD")) }));
+
+			const first = await waitForActivity((a) => a !== null);
+			expect(first?.details).toMatch(/· private project$/);
+			removeDir(parent);
+		},
+		TIMEOUT,
+	);
+
 	test(
 		"a repo known to be public keeps its name and button when GitHub can't be asked",
 		async () => {

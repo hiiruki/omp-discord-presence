@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - **macOS:** omp never connected to Discord when the shell sets `XDG_RUNTIME_DIR`, or changes or drops `TMPDIR` (nix-shell, for example). The plugin now also looks in the folder macOS gives Discord.
+- **macOS:** a hidden project's name was sent to Discord when omp opened the folder with different upper or lower case, e.g. `omp --cwd ~/work/secret` for `~/Work/Secret`. Per-project settings were skipped the same way.
 
 ## [0.5.1] - 2026-11-02
 
