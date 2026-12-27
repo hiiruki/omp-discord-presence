@@ -18,6 +18,11 @@ describe("GitHub origin parsing", () => {
 		["git@github.com:acme/app.git", "acme/app"],
 		["ssh://git@github.com/acme/app.git", "acme/app"],
 		["https://github.com/acme/my.repo.js.git", "acme/my.repo.js"],
+		["https://GitHub.com/acme/app.git", "acme/app"],
+		["https://www.github.com/acme/app", "acme/app"],
+		["git@github.com:/acme/app.git", "acme/app"],
+		["ssh://git@github.com:22/acme/app.git", "acme/app"],
+		["ssh://git@ssh.github.com:443/acme/app.git", "acme/app"], // GitHub's SSH over the HTTPS port
 	])("%s -> %s", (remote, slug) => {
 		expect(GITHUB_REMOTE.exec(remote)?.[1]).toBe(slug);
 	});
@@ -26,7 +31,11 @@ describe("GitHub origin parsing", () => {
 		expect(GITHUB_REMOTE.exec("https://user:ghp_secret@github.com/acme/app.git")?.[1]).toBe("acme/app");
 	});
 
-	test.each(["https://gitlab.com/acme/app.git", "git@github-work:acme/app.git"])("%s is not GitHub", (remote) => {
+	test.each([
+		"https://gitlab.com/acme/app.git",
+		"git@github-work:acme/app.git",
+		"https://notgithub.com/acme/app.git",
+	])("%s is not GitHub", (remote) => {
 		expect(GITHUB_REMOTE.exec(remote)).toBeNull();
 	});
 });

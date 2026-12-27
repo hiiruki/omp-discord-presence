@@ -4,7 +4,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -59,9 +59,14 @@ export const frame = (op: number, data: unknown) => {
 	return Buffer.concat([header, body]);
 };
 
+/** How the fake Discord behaves, and who is connected to it. */
+export const discord = { handshakeGate: Promise.resolve(), connections: new Set<Socket>() };
+
 /** Fake Discord desktop IPC: answers the handshake and every command, recording activities. Preload starts it. */
 export const fakeDiscord = createServer((socket) => {
 	let buffer = Buffer.alloc(0);
+	discord.connections.add(socket);
+	socket.on("close", () => discord.connections.delete(socket));
 	socket.on("error", () => {});
 	socket.on("data", (chunk: Buffer) => {
 		buffer = Buffer.concat([buffer, chunk]);
@@ -72,7 +77,8 @@ export const fakeDiscord = createServer((socket) => {
 			const message = JSON.parse(buffer.subarray(8, 8 + length).toString());
 			buffer = buffer.subarray(8 + length);
 			if (op === 0) {
-				socket.write(frame(1, { cmd: "DISPATCH", evt: "READY", data: { v: 1, config: {}, user: { id: "1" } } }));
+				const ready = frame(1, { cmd: "DISPATCH", evt: "READY", data: { v: 1, config: {}, user: { id: "1" } } });
+				void discord.handshakeGate.then(() => socket.write(ready));
 			} else if (op === 1) {
 				if (message.cmd === "SET_ACTIVITY") activities.push(message.args?.activity ?? null);
 				socket.write(frame(1, { cmd: message.cmd, nonce: message.nonce, evt: null, data: null }));
@@ -148,8 +154,9 @@ export const startSession = async ({
 		},
 		getThinkingLevel: () => "high",
 	} as never);
-	const ctx = {
-		cwd,
+	let currentCwd = cwd;
+	const baseContext = {
+		sessionManager: { getCwd: () => currentCwd },
 		hasUI: true,
 		agent: { kind },
 		model,
@@ -165,8 +172,10 @@ export const startSession = async ({
 			},
 		},
 	};
+	// Like omp: every event gets a fresh context, whose `cwd` is a snapshot.
+	const context = () => ({ ...baseContext, cwd: currentCwd });
 	const emit = async (name: string, event: Record<string, unknown> = {}) => {
-		await handlers[name]?.({ type: name, ...event }, ctx);
+		await handlers[name]?.({ type: name, ...event }, context());
 	};
 	await emit("session_start");
 	const shutdown = () => {
@@ -176,10 +185,14 @@ export const startSession = async ({
 	return {
 		emit,
 		notes,
-		run: (args: string) => command!.handler(args, ctx),
+		/** `/move` or `/resume` into another project: omp changes the cwd without a new `session_start`. */
+		moveTo: (dir: string) => {
+			currentCwd = dir;
+		},
+		run: (args: string) => command!.handler(args, context()),
 		settings: (...picks: string[]) => {
 			menuPicks.push(...picks);
-			return command!.handler("settings", ctx);
+			return command!.handler("settings", context());
 		},
 		complete: (prefix: string) => command!.getArgumentCompletions?.(prefix)?.map((item) => item.value) ?? null,
 		shutdown,

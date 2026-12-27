@@ -78,7 +78,7 @@ When the project is a git repository whose `origin` remote points to a **public*
 
 When `origin` points to a **private** GitHub repo, the project name is replaced with `private project` on its own; no `/discord-presence hide` needed. The button is left out too. It works from the same anonymous GitHub check:
 
-- **Fails closed:** if the visibility can't be checked (offline, GitHub rate limit) and there is no cached answer, the project is hidden too.
+- **Fails closed:** if the visibility can't be checked (offline, GitHub rate limit) and there is no cached answer, the project is hidden too. The same goes for a repo git can't read.
 - **No early leak:** without a cached answer, nothing is sent to Discord until the check finishes, at most 5 seconds.
 - **Not covered:** origins that aren't recognizably GitHub, such as SSH host aliases like `git@github-work:owner/repo` or GitHub Enterprise hosts. Hide those with `/discord-presence hide`.
 - **To show a private repo's name anyway:** turn off **Auto-hide private repos** in `/discord-presence settings`. `/discord-presence show` says so when a project is auto-hidden.
@@ -392,10 +392,11 @@ Settings: /home/me/.omp/agent/discord-presence-state.json
 - **Button:** the GitHub URL, or why there is none (project hidden, no git origin, not on GitHub, private repo, GitHub API unreachable).
 - **Away timer:** how long the session has been idle and when it turns `away`.
 - **Private data:** goal objectives, plan paths, retry errors and the hidden-project list are never shown.
+- **Settings:** the file in use, and whether it is broken.
 
 ### Hidden projects and storage
 
-`hide` replaces the project name with `private project` on Discord. It applies to the current directory and everything below it, so a session started in a subdirectory of a hidden project stays hidden. `show` removes every hidden entry that covers the current directory.
+`hide` replaces the project name with `private project` on Discord. It applies to the current directory and everything below it, so a session started in a subdirectory of a hidden project stays hidden. `show` removes every hidden entry that covers the current directory. In a hidden project, MCP tools show as `MCP tool`, since their names contain the server's.
 
 All settings, per-project overrides and the hidden project list are shared by every omp session, and changes apply live to every running session. They are stored in omp's agent directory:
 
@@ -422,6 +423,8 @@ With `omp --profile <name>`, that is the profile's agent directory (`~/.omp/prof
   }
 }
 ```
+
+If you edit the file by hand and it stops being valid JSON, the last valid settings stay in force and nothing overwrites it until you fix it.
 
 ## Troubleshooting
 

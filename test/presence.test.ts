@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { getAgentDir } from "@oh-my-pi/pi-utils";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
 	activities,
@@ -123,6 +123,109 @@ describe("privacy", () => {
 		},
 		TIMEOUT,
 	);
+
+	test(
+		"a long model id fits Discord's limits, and an AWS account id or a local path in it is not sent",
+		async () => {
+			const dir = tempDir("odp-model-");
+			const arn = `arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:application-inference-profile/${"x".repeat(150)}`;
+			const first = await startSession({ cwd: dir, model: { provider: "amazon-bedrock", id: arn } });
+			const bedrock = await waitForActivity((a) => a !== null);
+			for (const text of [bedrock?.state, bedrock?.details, bedrock?.assets?.small_text ?? ""]) {
+				expect(text!.length).toBeLessThanOrEqual(128);
+			}
+			await first.shutdown();
+
+			track(await startSession({ cwd: dir, model: { provider: "llama.cpp", id: "/Users/jane/models/qwen3.gguf" } }));
+			const local = await waitForActivity((a) => a?.state?.includes("llama.cpp") === true);
+			expect(local?.state).toStartWith("idle · llama.cpp/qwen3.gguf");
+			expect(JSON.stringify(activities)).not.toMatch(/123456789012|jane/);
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test(
+		"moving to another project follows its name, and never sends a private one's",
+		async () => {
+			githubRepos.set("acme/secret-move", 404);
+			const open = githubRepo("acme/open-start");
+			const secret = githubRepo("acme/secret-move");
+			const session = track(await startSession({ cwd: open }));
+			await waitForActivity((a) => a?.details?.endsWith("· open-start") === true);
+
+			const mark = activities.length;
+			session.moveTo(secret);
+			await session.run("refresh");
+			const moved = await waitForActivity((a) => a?.details?.endsWith("· private project") === true, { since: mark });
+			expect(moved?.buttons).toBeUndefined();
+			expect(JSON.stringify(activities)).not.toContain("secret-move");
+
+			// Without a command or a prompt, the 3 s poll notices.
+			session.moveTo(open);
+			await waitForActivity((a) => a?.details?.endsWith("· open-start") === true, { since: mark });
+			removeDir(open);
+			removeDir(secret);
+		},
+		TIMEOUT,
+	);
+
+	test(
+		"a repo git can't read is hidden, since it may be private",
+		async () => {
+			const dir = githubRepo("acme/unreadable");
+			writeFileSync(join(dir, ".git/config"), "not a config [");
+			track(await startSession({ cwd: dir }));
+			const first = await waitForActivity((a) => a !== null);
+			expect(first?.details).toMatch(/· private project$/);
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test(
+		"a settings file that stops being valid JSON keeps hidden projects hidden, and is never overwritten",
+		async () => {
+			const dir = tempDir("odp-broken-");
+			const session = track(await startSession({ cwd: dir }));
+			await session.run("hide");
+			await waitForActivity((a) => a?.details?.endsWith("private project") === true);
+
+			const mark = activities.length;
+			const broken = readFileSync(STATE_FILE, "utf8").replace("{", "{,");
+			writeFileSync(STATE_FILE, broken); // a typo while editing by hand
+			await session.emit("agent_start");
+			const next = await waitForActivity((a) => a?.state?.startsWith("thinking") === true, { since: mark });
+			expect(next?.details).toMatch(/· private project$/);
+			await expect(session.run("context on")).rejects.toThrow(STATE_FILE);
+			expect(readFileSync(STATE_FILE, "utf8")).toBe(broken);
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test(
+		"a hidden project doesn't name the MCP server in use",
+		async () => {
+			const dir = tempDir("odp-mcp-");
+			const session = track(await startSession({ cwd: dir }));
+			await session.run("hide");
+			await session.emit("agent_start");
+			await session.emit("tool_execution_start", { toolCallId: "m", toolName: "mcp__acme_crm_search" });
+			await waitForActivity((a) => a?.state?.startsWith("using tool · MCP tool") === true);
+			expect(JSON.stringify(activities)).not.toContain("acme_crm");
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test.skipIf(process.platform === "win32")("the settings file, which lists hidden projects, is private to the user", async () => {
+		const dir = tempDir("odp-mode-");
+		const session = track(await startSession({ cwd: dir }));
+		await session.run("hide");
+		expect(statSync(STATE_FILE).mode & 0o777).toBe(0o600);
+		removeDir(dir);
+	});
 
 	test(
 		"a public repo gets the GitHub button, and hide removes name and button",

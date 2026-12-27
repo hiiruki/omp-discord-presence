@@ -44,6 +44,7 @@ const PRESENCE_UPDATE_DEBOUNCE_MS = 750;
 const MIN_PRESENCE_UPDATE_INTERVAL_MS = 4_000;
 const DISCORD_TEXT_LIMIT = 128;
 const PRIVATE_PROJECT_LABEL = "private project";
+const LOOKUP_TIMEOUT_MS = 5_000;
 
 type PresenceStatus = "idle" | "away" | "working" | "tool" | "waiting" | "compacting" | "retrying" | "offline";
 
@@ -116,6 +117,9 @@ const truncateDiscordText = (value: string): string => {
 	return `${value.slice(0, DISCORD_TEXT_LIMIT - 1)}…`;
 };
 
+/** An AWS ARN carries the account id, and a local model's path the user name: keep only their last segment. */
+const publicModelId = (id: string): string => (/^(?:arn:|[/\\~]|[a-z]:[/\\])/i.test(id) ? (id.split(/[/\\]/).at(-1) ?? id) : id);
+
 const normalizeProjectName = (cwd: string): string => {
 	const parts = cwd.split(/[\\/]/).filter(Boolean);
 	return parts.at(-1) ?? "omp session";
@@ -165,9 +169,11 @@ const parseProjects = (value: unknown): GlobalState["projects"] => {
 	return projects;
 };
 
-const readGlobalState = (): GlobalState => {
+/** The settings in the file, the defaults without one, or undefined when it can't be read or isn't valid. */
+const readSettingsFile = (): GlobalState | undefined => {
 	try {
 		const parsed = JSON.parse(readFileSync(GLOBAL_STATE_FILE, "utf8")) as Partial<Record<keyof GlobalState, unknown>>;
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
 		const { awayMinutes, clearMinutes } = parsed;
 		const minutes = (value: unknown, fallback: number) =>
 			typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
@@ -186,10 +192,18 @@ const readGlobalState = (): GlobalState => {
 			awayMinutes: minutes(awayMinutes, DEFAULT_STATE.awayMinutes),
 			clearMinutes: minutes(clearMinutes, DEFAULT_STATE.clearMinutes),
 		};
-	} catch {
-		return { ...DEFAULT_STATE };
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT" ? { ...DEFAULT_STATE } : undefined;
 	}
 };
+
+let lastValidState: GlobalState | undefined;
+/**
+ * The settings in force. A file broken by a typo must not reveal the projects it hides, so the last valid settings
+ * stay, and without any the presence is off.
+ */
+const readGlobalState = (): GlobalState =>
+	(lastValidState = readSettingsFile() ?? lastValidState ?? { ...DEFAULT_STATE, enabled: false });
 
 // One marker file per running main session, named "<pid>-<n>", so every omp process can count the open sessions.
 const SESSIONS_DIR = join(getAgentDir(), "discord-presence-sessions");
@@ -234,15 +248,19 @@ const formatModes = (state: SessionModeState | undefined): string =>
 const writeJsonAtomic = (file: string, data: unknown) => {
 	mkdirSync(dirname(file), { recursive: true });
 	const tmp = `${file}.${process.pid}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
+	// Only for the user: these files name hidden projects and private repos.
+	writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
 	renameSync(tmp, file);
 };
 
 const writeGlobalState = (patch: Partial<GlobalState>): GlobalState => {
-	const next = { ...readGlobalState(), ...patch };
+	const current = readSettingsFile();
+	// Writing now would replace every setting in it, hidden projects included. omp shows this error to the user.
+	if (!current) throw new Error(`${GLOBAL_STATE_FILE} is not valid JSON; fix or delete it, then try again.`);
+	const next = { ...current, ...patch };
 	// Atomic so other sessions never read a half-written file (and briefly leak hidden names).
 	writeJsonAtomic(GLOBAL_STATE_FILE, next);
-	return next;
+	return (lastValidState = next);
 };
 
 type AppInfo = { name?: string; iconUrl?: string };
@@ -279,8 +297,9 @@ const readCachedAppInfo = (): AppInfo => {
 };
 
 const execFileAsync = promisify(execFile);
-// Captures owner/repo from https, ssh and scp-style remotes; credentials before the host are never captured.
-const GITHUB_REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
+// Captures owner/repo from https, ssh (ssh.github.com too) and scp-style remotes; credentials before the host are
+// never captured. A GitHub remote it misses would skip the private check, so it accepts every form git does.
+const GITHUB_REMOTE = /(?:^|[/@])(?:www\.|ssh\.)?github\.com(?::\d+)?[:/]\/?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 
 /**
  * `mayBePrivate`: origin is on GitHub but not publicly visible: a 404 (private, or deleted) or an
@@ -288,7 +307,8 @@ const GITHUB_REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
  */
 type RepoLookup = { url: string; slug: string } | { reason: string; mayBePrivate?: true };
 
-const LOOKUP_TIMEOUT_MS = 5_000;
+/** Until the check is done the repo may be private, so the project's name is hidden. */
+const CHECKING: RepoLookup = { reason: "checking GitHub", mayBePrivate: true };
 
 /** The repository's git directory (worktree-aware); one git call per session instead of one per branch check. */
 const resolveGitDir = (cwd: string): Promise<string | undefined> =>
@@ -364,10 +384,13 @@ const findPublicGithubRepo = async (
 	try {
 		const { stdout } = await execFileAsync("git", ["-C", cwd, "remote", "get-url", "origin"], {
 			timeout: LOOKUP_TIMEOUT_MS,
+			env: { ...process.env, LC_ALL: "C" }, // the messages below are translated otherwise
 		});
 		slug = GITHUB_REMOTE.exec(stdout.trim())?.[1];
-	} catch {
-		return { lookup: { reason: "no git origin remote" } };
+	} catch (error) {
+		// Anything else (timeout, unreadable config, "dubious ownership", no git) says nothing about the repo.
+		const noOrigin = /not a git repository|No such remote/.test((error as { stderr?: string }).stderr ?? "");
+		return { lookup: noOrigin ? { reason: "no git origin remote" } : { reason: "git could not read the repo", mayBePrivate: true } };
 	}
 	// shortcut: ssh host aliases (git@github-work:owner/repo) aren't recognized; resolve them via `ssh -G` if users need it.
 	if (!slug) return { lookup: { reason: "origin is not on GitHub" } };
@@ -509,7 +532,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 	let connected = false;
 	let reconnectTimer: NodeJS.Timeout | undefined;
 	let app: AppInfo = {};
-	let repo: RepoLookup = { reason: "not checked yet" };
+	let repo = CHECKING;
 	// Flushes wait for the repo check, so a private repo's name is never sent before it is known to be private.
 	let repoCheck: Promise<unknown> = Promise.resolve();
 	let repoLookupId = 0;
@@ -563,7 +586,10 @@ export default function discordPresence(pi: ExtensionAPI) {
 	 */
 	const startBranchWatch = async () => {
 		if (headWatcher || !showBranch) return;
-		gitDir ??= await resolveGitDir(cwd);
+		const project = cwd;
+		const dir = gitDir ?? (await resolveGitDir(project));
+		if (project !== cwd) return; // moved to another project meanwhile
+		gitDir = dir;
 		refreshBranch();
 		if (!gitDir || headWatcher || !showBranch || shuttingDown) return;
 		try {
@@ -600,7 +626,8 @@ export default function discordPresence(pi: ExtensionAPI) {
 	};
 
 	const buildActivity = (): Activity => {
-		const { provider: rawProvider = "", id: rawId = "" } = presence.model ?? {};
+		const { provider: rawProvider = "", id = "" } = presence.model ?? {};
+		const rawId = publicModelId(id);
 		// Gateway providers already prefix the id ("amanai" + "amanai/claude-haiku-4.5"); don't repeat it.
 		const model = presence.model && (rawId.startsWith(`${rawProvider}/`) ? rawId : `${rawProvider}/${rawId}`);
 		const effort = pi.getThinkingLevel();
@@ -608,12 +635,14 @@ export default function discordPresence(pi: ExtensionAPI) {
 			showModel && model ? (effort && effort !== "inherit" ? `${model} · effort: ${effort}` : model) : undefined;
 		const modelSuffix = modelInfo ? ` · ${modelInfo}` : "";
 		const contextSuffix = showContext && presence.contextPercent !== undefined ? ` · context ${presence.contextPercent}%` : "";
+		const hidden = projectHidden();
 		const label = STATUS_LABELS[presence.status];
+		// An MCP tool is named after its server (mcp__acme_crm_search), which can reveal what a hidden project is.
+		const detail = hidden ? presence.detail?.replace(/\bmcp__\S+/, "MCP tool") : presence.detail;
 		// "waiting for approval · bash" reads as one phrase; other details are separate segments.
-		const head = presence.detail ? `${label}${presence.status === "waiting" ? " " : " · "}${presence.detail}` : label;
+		const head = detail ? `${label}${presence.status === "waiting" ? " " : " · "}${detail}` : label;
 		const state = `${head}${modelSuffix}${contextSuffix}`;
 		const iconKey = presence.model && modelIconKey(presence.model);
-		const hidden = projectHidden();
 		const project = hidden ? PRIVATE_PROJECT_LABEL : normalizeProjectName(cwd);
 		// A branch name can reveal what a hidden project is, so it goes with the project name.
 		const branchSuffix = showBranch && branch && !hidden ? ` @ ${branch}` : "";
@@ -633,7 +662,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 						? `oh-my-pi v${VERSION} · ${openSessions} session${openSessions === 1 ? "" : "s"} open`
 						: undefined,
 					small_image: smallImage,
-					small_text: smallImage ? modelInfo : undefined,
+					small_text: smallImage && modelInfo ? truncateDiscordText(modelInfo) : undefined,
 				},
 			}),
 			// Discord never shows your own buttons to you; other people see them on your profile.
@@ -808,6 +837,43 @@ export default function discordPresence(pi: ExtensionAPI) {
 		});
 	};
 
+	/** Points the presence at a project: its display settings, its branch, and whether its repo is private. */
+	const enterProject = (next: string) => {
+		stopBranchWatch();
+		gitDir = undefined;
+		branch = undefined;
+		cwd = next;
+		// Global settings are left to applyGlobalState, which also acts on them (connect, clear, idle timers).
+		const state = readGlobalState();
+		({ showContext, showModel, showButton, showBranch } = effectiveSettings(state, cwd));
+		const key = projectKeyFor(cwd, state.projects);
+		projectOverrides = key ? state.projects[key]! : {};
+		repo = CHECKING;
+		const lookupId = ++repoLookupId; // moving on to another project supersedes this lookup
+		repoCheck = Promise.all([
+			findPublicGithubRepo(cwd).then(({ lookup, revalidated }) => {
+				if (lookupId !== repoLookupId) return;
+				repo = lookup;
+				// A cached answer was used; apply GitHub's fresh one if the repo changed visibility since.
+				revalidated
+					?.then((fresh) => {
+						if (!fresh || lookupId !== repoLookupId) return;
+						repo = fresh;
+						schedulePresenceUpdate();
+					})
+					.catch(() => {});
+			}),
+			startBranchWatch(),
+		])
+			.then(schedulePresenceUpdate)
+			.catch(() => {}); // the repo stays CHECKING, so hidden
+	};
+
+	/** `/move` and `/resume` can change the project of a running session, without an event of their own. */
+	const followProject = (next: string) => {
+		if (next !== cwd) enterProject(next);
+	};
+
 	/** Multi-line report for `/discord-presence status`: what Discord receives and why parts may be missing. */
 	const describeStatus = async (ctx: ExtensionContext): Promise<string> => {
 		const transport = !IS_WSL
@@ -867,7 +933,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 					.map(([setting, on]) => `${SETTING_LABELS[setting as ProjectSetting][0]} ${on ? "shown" : "hidden"}`)
 					.join(", ") || "none"
 			}`,
-			`Settings: ${GLOBAL_STATE_FILE}`,
+			`Settings: ${GLOBAL_STATE_FILE}${readSettingsFile() ? "" : " (not valid JSON; using the last valid settings)"}`,
 		]
 			.filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
 			.join("\n");
@@ -1039,7 +1105,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
-			cwd = ctx.cwd;
+			followProject(ctx.cwd);
 			await applyGlobalState(readGlobalState());
 			const [verb = "", arg] = args.trim().toLowerCase().split(/\s+/);
 			const action = verb || (enabled ? "off" : "on");
@@ -1099,18 +1165,9 @@ export default function discordPresence(pi: ExtensionAPI) {
 		}
 		subagentListeners.add(onSubagentsChanged);
 		shuttingDown = false;
-		if (cwd !== ctx.cwd) {
-			// A session switch can move to another repository: forget the previous git dir and its watcher.
-			stopBranchWatch();
-			gitDir = undefined;
-		}
-		cwd = ctx.cwd;
 		watchGlobalState();
-		const state = readGlobalState();
-		({ enabled, hiddenProjects, awayMinutes, clearMinutes, autoHidePrivate, timer } = state);
-		({ showContext, showModel, showButton, showBranch } = effectiveSettings(state, cwd));
-		const key = projectKeyFor(cwd, state.projects);
-		projectOverrides = key ? state.projects[key]! : {};
+		({ enabled, hiddenProjects, awayMinutes, clearMinutes, autoHidePrivate, timer } = readGlobalState());
+		enterProject(ctx.cwd);
 		const now = Date.now();
 		updatePresence({
 			status: "idle",
@@ -1146,29 +1203,13 @@ export default function discordPresence(pi: ExtensionAPI) {
 			// Backstop for the settings watcher: macOS drops queued events when this process opens or closes another
 			// watcher, and a missed `hide` would keep sending the project's name.
 			void applyGlobalState(readGlobalState());
+			followProject(ctx.sessionManager.getCwd()); // unlike ctx.cwd, not a snapshot
 			const model = ctx.model;
 			const effort = pi.getThinkingLevel();
 			if (model?.provider === presence.model?.provider && model?.id === presence.model?.id && effort === lastEffort) return;
 			lastEffort = effort;
 			updatePresence({ model });
 		}, MODEL_POLL_MS);
-		repo = { reason: "checking GitHub" };
-		const lookupId = ++repoLookupId; // a later session_start (session switch) supersedes this lookup
-		repoCheck = Promise.all([
-			findPublicGithubRepo(ctx.cwd).then(({ lookup, revalidated }) => {
-				if (lookupId !== repoLookupId) return;
-				repo = lookup;
-				// A cached answer was used; apply GitHub's fresh one if the repo changed visibility since.
-				revalidated
-					?.then((fresh) => {
-						if (!fresh || lookupId !== repoLookupId) return;
-						repo = fresh;
-						schedulePresenceUpdate();
-					})
-					.catch(() => {});
-			}),
-			startBranchWatch(),
-		]).then(schedulePresenceUpdate);
 		if (enabled) void connect();
 	});
 
@@ -1187,6 +1228,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 
 	pi.on("agent_start", async (_event, ctx) => {
 		if (isSubagent) return setSubagentRunning(true);
+		followProject(ctx.cwd);
 		runningTools.clear();
 		pendingApprovals.clear();
 		agentRunning = true;

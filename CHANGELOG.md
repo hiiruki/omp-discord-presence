@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- **Private repo names** could reach Discord in three cases, all hidden now:
+  - after `/move` or `/resume` into the repo, once a `/discord-presence` command ran;
+  - when its origin is written as `GitHub.com`, `ssh.github.com:443`, `github.com:22` or `git@github.com:/…`;
+  - when git couldn't read the repo, e.g. because of a broken config or "dubious ownership".
+- **A typo in the settings file** revealed hidden projects, and the next settings change erased the whole list. The last valid settings now stay in force, the file is never overwritten, and `/discord-presence status` says what's wrong.
+- **Model ids** no longer send the AWS account id of a Bedrock ARN, or the path of a local model.
+- **Hidden projects** no longer show the names of MCP tools, which contain the server's name.
+- The settings and cache files, which name hidden projects and private repos, are readable only by you.
+
+### Fixed
+
+- After `/move` or `/resume` into another project, Discord kept showing the first one. It now follows within 3 seconds.
+
 ## [0.5.3] - 2026-12-27
 
 ### Fixed
