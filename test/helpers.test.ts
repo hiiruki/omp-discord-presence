@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
 	DEFAULT_STATE,
 	effectiveSettings,
 	formatDuration,
 	GITHUB_REMOTE,
 	type GlobalState,
+	isProjectHidden,
 	modelIconKey,
 } from "../extensions/discord-presence.ts";
 
@@ -87,6 +88,24 @@ describe("per-project settings", () => {
 			showBranch: false,
 			showContext: false,
 		});
+	});
+});
+
+describe("hidden project typed in another case", () => {
+	const realPlatform = process.platform;
+	afterEach(() => {
+		Object.defineProperty(process, "platform", { value: realPlatform });
+	});
+
+	test.each([
+		["win32", true],
+		["darwin", true],
+		["linux", false], // a different folder there
+	])("%s -> hidden: %p", (platform, hidden) => {
+		Object.defineProperty(process, "platform", { value: platform });
+		expect(isProjectHidden("/work/secret", ["/Work/Secret"])).toBe(hidden);
+		expect(isProjectHidden("/work/secret/src", ["/Work/Secret"])).toBe(hidden);
+		expect(isProjectHidden("/work/secret-old", ["/Work/Secret"])).toBe(false);
 	});
 });
 

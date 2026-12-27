@@ -121,9 +121,10 @@ const normalizeProjectName = (cwd: string): string => {
 	return parts.at(-1) ?? "omp session";
 };
 
-// On macOS, names that differ only in case or Unicode form are the same folder, and omp keeps a path as it was typed
-// (`omp --cwd`, `/move`). Compared as is, a hidden project's name would leak.
-const foldPath = (path: string) => (process.platform === "darwin" ? path.normalize("NFC").toLowerCase() : path);
+// On macOS and Windows, names that differ only in case (on macOS also in Unicode form) are the same folder, and omp
+// keeps a path as it was typed (`omp --cwd`, `/move`). Compared as is, a hidden project's name would leak.
+const foldPath = (path: string) =>
+	process.platform === "darwin" || process.platform === "win32" ? path.normalize("NFC").toLowerCase() : path;
 
 const coversPath = (cwd: string, project: string) => {
 	const dir = foldPath(cwd);
@@ -492,7 +493,7 @@ const readContextPercent = (ctx: ExtensionContext): number | undefined => {
 };
 
 // Test seams: pure helpers covered by test/*.test.ts. omp only uses the default export.
-export { DEFAULT_STATE, effectiveSettings, formatDuration, GITHUB_REMOTE, modelIconKey };
+export { DEFAULT_STATE, effectiveSettings, formatDuration, GITHUB_REMOTE, isProjectHidden, modelIconKey };
 export type { GlobalState };
 
 export default function discordPresence(pi: ExtensionAPI) {

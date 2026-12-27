@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows:** a hidden project's name was sent to Discord when omp opened the folder with different upper or lower case, e.g. `c:\work\secret` for `C:\Work\Secret`. Per-project settings were skipped the same way. This is the 0.5.2 macOS fix, now on Windows too.
+
 ## [0.5.2] - 2026-12-27
 
 ### Fixed
