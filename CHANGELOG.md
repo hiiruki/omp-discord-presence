@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - After `/move` or `/resume` into another project, Discord kept showing the first one. It now follows within 3 seconds.
 - A message Discord never sends, from another program serving its socket, could crash omp or make it use up memory.
+- Turning the presence off and on while Discord was slow to answer opened a second connection, and `off` no longer cleared it.
+- Changing several settings in a row went over Discord's rate limit, so the last change, such as a hide, might not show.
+- `/discord-presence status` could hang while Discord's API didn't answer.
+- **Linux:** the presence never started when the system was out of file watchers.
+- Repos using git's reftable format showed the branch `.invalid`. They now show none.
 
 ## [0.5.3] - 2026-12-27
 

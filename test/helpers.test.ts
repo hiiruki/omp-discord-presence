@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
 	DEFAULT_STATE,
 	effectiveSettings,
@@ -8,7 +9,9 @@ import {
 	type GlobalState,
 	isProjectHidden,
 	modelIconKey,
+	readHeadBranch,
 } from "../extensions/discord-presence.ts";
+import { removeDir, tempDir } from "./support.ts";
 
 describe("GitHub origin parsing", () => {
 	test.each([
@@ -117,6 +120,19 @@ describe("hidden project typed in another case", () => {
 		expect(isProjectHidden(resolve("/work/secret"), [project])).toBe(hidden);
 		expect(isProjectHidden(resolve("/work/secret/src"), [project])).toBe(hidden);
 		expect(isProjectHidden(resolve("/work/secret-old"), [project])).toBe(false);
+	});
+});
+
+describe("branch in HEAD", () => {
+	test.each([
+		["ref: refs/heads/feature/x", "feature/x"],
+		["0123456789abcdef0123456789abcdef01234567", "0123456"], // detached
+		["ref: refs/heads/.invalid", undefined], // reftable repos keep the real one elsewhere
+	])("%s -> %p", (head, branch) => {
+		const gitDir = tempDir("odp-head-");
+		writeFileSync(join(gitDir, "HEAD"), `${head}\n`);
+		expect(readHeadBranch(gitDir)).toBe(branch);
+		removeDir(gitDir);
 	});
 });
 

@@ -21,7 +21,7 @@ import { connectDiscordIpc, discordIpcPath, type Activity, type DiscordIpcClient
 import { MODEL_ICON_RULES, PROVIDER_ICON_RULES, type IconRule } from "./model-icons.generated.ts";
 import { promisify } from "node:util";
 
-const CLIENT_ID = process.env.OMP_DISCORD_CLIENT_ID ?? "1566329796068384808";
+const CLIENT_ID = process.env.OMP_DISCORD_CLIENT_ID || "1566329796068384808";
 const LARGE_IMAGE_KEY = process.env.OMP_DISCORD_LARGE_IMAGE_KEY;
 // Lobe-icons rules (see scripts/sync-model-icons.ts); keys are Discord Art Assets uploaded from assets/models/.
 const compileIconRules = (rules: readonly IconRule[]) =>
@@ -268,7 +268,9 @@ type AppInfo = { name?: string; iconUrl?: string };
 /** Public application info (no auth): the name Discord shows as the activity title, and its icon. */
 const fetchAppInfo = async (): Promise<AppInfo> => {
 	try {
-		const response = await fetch(`https://discord.com/api/v10/applications/${CLIENT_ID}/rpc`);
+		const response = await fetch(`https://discord.com/api/v10/applications/${CLIENT_ID}/rpc`, {
+			signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+		});
 		const app = (await response.json()) as { name?: string; icon?: string | null };
 		return {
 			name: app.name,
@@ -320,6 +322,8 @@ const resolveGitDir = (cwd: string): Promise<string | undefined> =>
 const readHeadBranch = (gitDir: string): string | undefined => {
 	try {
 		const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
+		// shortcut: reftable repos keep a placeholder in HEAD, so they show no branch; ask git if users need it.
+		if (head === "ref: refs/heads/.invalid") return undefined;
 		const ref = /^ref: refs\/heads\/(.+)$/.exec(head);
 		if (ref) return ref[1];
 		return /^[0-9a-f]{40,64}$/.test(head) ? head.slice(0, 7) : undefined;
@@ -415,7 +419,9 @@ const findPublicGithubRepo = async (
 /** Asset keys uploaded to the Discord application; undefined when Discord can't be reached. */
 const fetchUploadedAssets = async (): Promise<Set<string> | undefined> => {
 	try {
-		const response = await fetch(`https://discord.com/api/v10/oauth2/applications/${CLIENT_ID}/assets`);
+		const response = await fetch(`https://discord.com/api/v10/oauth2/applications/${CLIENT_ID}/assets`, {
+			signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+		});
 		if (!response.ok) return undefined;
 		return new Set(((await response.json()) as { name: string }[]).map((asset) => asset.name));
 	} catch {
@@ -428,6 +434,18 @@ const formatDuration = (ms: number): string => {
 	if (seconds < 60) return `${seconds}s`;
 	if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 	return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+};
+
+/**
+ * Watches a directory. Every caller has another way to catch up, so a directory that can't be watched (out of inotify
+ * watches, some network filesystems) or stops being watchable is not an error; an unhandled 'error' would crash omp.
+ */
+const watchDirectory = (dir: string, onChange: (filename: string | null) => void): FSWatcher | undefined => {
+	try {
+		return watch(dir, { persistent: false }, (_event, filename) => onChange(filename)).on("error", () => {});
+	} catch {
+		return undefined;
+	}
 };
 
 // WSL: Discord runs on Windows and only exposes a named pipe, so serve the Unix socket the IPC client looks for
@@ -516,7 +534,7 @@ const readContextPercent = (ctx: ExtensionContext): number | undefined => {
 };
 
 // Test seams: pure helpers covered by test/*.test.ts. omp only uses the default export.
-export { DEFAULT_STATE, effectiveSettings, formatDuration, GITHUB_REMOTE, isProjectHidden, modelIconKey };
+export { DEFAULT_STATE, effectiveSettings, formatDuration, GITHUB_REMOTE, isProjectHidden, modelIconKey, readHeadBranch };
 export type { GlobalState };
 
 export default function discordPresence(pi: ExtensionAPI) {
@@ -528,8 +546,8 @@ export default function discordPresence(pi: ExtensionAPI) {
 		changeRunningSubagents(running ? 1 : -1);
 	};
 	const onSubagentsChanged = () => schedulePresenceUpdate();
-	let rpc: DiscordIpcClient | undefined;
-	let connected = false;
+	let rpc: DiscordIpcClient | undefined; // set while connected
+	let connecting: Promise<void> | undefined;
 	let reconnectTimer: NodeJS.Timeout | undefined;
 	let app: AppInfo = {};
 	let repo = CHECKING;
@@ -592,14 +610,10 @@ export default function discordPresence(pi: ExtensionAPI) {
 		gitDir = dir;
 		refreshBranch();
 		if (!gitDir || headWatcher || !showBranch || shuttingDown) return;
-		try {
-			headWatcher = watch(gitDir, { persistent: false }, (_event, filename) => {
-				if (!filename || filename === "HEAD") refreshBranch();
-			});
-			headWatcher.on("error", () => {}); // e.g. the repo was deleted; turn_end still re-reads HEAD
-		} catch {
-			// Unwatchable (some network filesystems): turn_end still re-reads HEAD.
-		}
+		// turn_end re-reads HEAD too, in case the watcher misses a change.
+		headWatcher = watchDirectory(gitDir, (filename) => {
+			if (!filename || filename === "HEAD") refreshBranch();
+		});
 	};
 
 	const stopBranchWatch = () => {
@@ -623,6 +637,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 			reconnectTimer = undefined;
 			void connect();
 		}, RECONNECT_DELAY_MS);
+		reconnectTimer.unref();
 	};
 
 	const buildActivity = (): Activity => {
@@ -676,26 +691,28 @@ export default function discordPresence(pi: ExtensionAPI) {
 	const flushPresence = async () => {
 		clearUpdateTimer();
 		await repoCheck;
-		if (!connected || !rpc || !enabled || shuttingDown) return;
+		const client = rpc;
+		if (!client || !enabled || shuttingDown) return;
 
 		try {
 			lastFlushAt = Date.now();
 			const activity = buildActivity();
-			await rpc.setActivity(idleCleared ? undefined : activity);
+			await client.setActivity(idleCleared ? undefined : activity);
 			lastActivity = activity;
 		} catch {
 			// Discord stopped answering: drop this connection rather than leave its socket open next to the new one.
-			rpc?.close();
+			client.close();
+			if (rpc !== client) return; // already replaced
 			rpc = undefined;
-			connected = false;
 			scheduleReconnect();
 		}
 	};
 
 	const schedulePresenceUpdate = () => {
-		if (updateTimer) return;
+		if (updateTimer || !rpc) return; // connecting sends the latest state anyway
 		const delay = Math.max(PRESENCE_UPDATE_DEBOUNCE_MS, lastFlushAt + MIN_PRESENCE_UPDATE_INTERVAL_MS - Date.now());
 		updateTimer = setTimeout(() => void flushPresence(), delay);
+		updateTimer.unref();
 	};
 
 	// Arms the "away" and clear timers from idleSince, so a changed setting applies to the current idle stretch.
@@ -730,25 +747,29 @@ export default function discordPresence(pi: ExtensionAPI) {
 		schedulePresenceUpdate();
 	};
 
-	async function connect() {
-		if (shuttingDown || connected || !enabled) return;
+	/** One attempt at a time: a second connection would keep showing its activity after the first is cleared. */
+	function connect(): Promise<void> {
+		return (connecting ??= openConnection().finally(() => {
+			connecting = undefined;
+		}));
+	}
+
+	async function openConnection() {
+		if (shuttingDown || rpc || !enabled) return;
 
 		try {
 			// Re-checked on every attempt: if the session that owned the bridge exits, this one takes over.
 			wslBridge ??= await startWslBridge();
 			const client = await connectDiscordIpc(CLIENT_ID, () => {
 				if (rpc !== client) return; // a connection already replaced
-				connected = false;
 				rpc = undefined;
 				scheduleReconnect();
 			});
 			// Turned off or shut down while the handshake was in flight.
 			if (shuttingDown || !enabled) return client.close();
 			rpc = client;
-			connected = true;
 			void flushPresence();
 		} catch {
-			connected = false;
 			scheduleReconnect();
 		}
 	}
@@ -756,16 +777,16 @@ export default function discordPresence(pi: ExtensionAPI) {
 	const clearDiscordPresence = async () => {
 		clearUpdateTimer();
 		clearReconnectTimer();
-		connected = false;
+		const client = rpc;
+		rpc = undefined;
 
 		try {
-			await rpc?.setActivity(undefined);
+			await client?.setActivity(undefined);
 		} catch {
 			// Discord may already be closed; ignore cleanup errors.
 		}
 
-		rpc?.close();
-		rpc = undefined;
+		client?.close();
 	};
 
 	const applyGlobalState = async (next: GlobalState) => {
@@ -783,7 +804,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 			timer !== next.timer;
 		const branchTurnedOn = effective.showBranch && !showBranch;
 		({ showContext, showModel, showButton, showBranch } = effective);
-		if (branchTurnedOn) await startBranchWatch(); // read the branch before the flush below
+		if (branchTurnedOn) await startBranchWatch(); // read the branch before the update below
 		else if (!showBranch) stopBranchWatch();
 		autoHidePrivate = next.autoHidePrivate;
 		timer = next.timer;
@@ -794,7 +815,8 @@ export default function discordPresence(pi: ExtensionAPI) {
 			idleCleared = false;
 			armIdleTimers();
 		}
-		if (projectHidden() !== wasHidden || displayChanged) await flushPresence();
+		// Never flushed directly: past Discord's rate limit an update may not render, and that could be a hide.
+		if (projectHidden() !== wasHidden || displayChanged) schedulePresenceUpdate();
 
 		if (enabled === next.enabled) return;
 		enabled = next.enabled;
@@ -809,7 +831,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 			detail: undefined,
 			startedAt: Date.now(),
 		});
-		await connect();
+		void connect(); // a slow handshake must not hold up the command
 	};
 
 	/** Adds this session's marker and follows the others, so the hover text shows how many sessions are open. */
@@ -818,13 +840,12 @@ export default function discordPresence(pi: ExtensionAPI) {
 		sessionMarker = join(SESSIONS_DIR, `${process.pid}-${++sessionMarkerSeq}`);
 		writeFileSync(sessionMarker, "");
 		openSessions = countOpenSessions();
-		sessionsWatcher = watch(SESSIONS_DIR, { persistent: false }, () => {
+		sessionsWatcher = watchDirectory(SESSIONS_DIR, () => {
 			const count = countOpenSessions();
 			if (count === openSessions) return;
 			openSessions = count;
 			schedulePresenceUpdate();
 		});
-		sessionsWatcher.on("error", () => {}); // the directory can vanish; the count just stops updating
 	};
 
 	const watchGlobalState = () => {
@@ -832,7 +853,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 
 		mkdirSync(dirname(GLOBAL_STATE_FILE), { recursive: true });
 		// Watch the directory: atomic renames replace the file inode, which would silence a file watcher.
-		stateWatcher = watch(dirname(GLOBAL_STATE_FILE), { persistent: false }, (_event, filename) => {
+		stateWatcher = watchDirectory(dirname(GLOBAL_STATE_FILE), (filename) => {
 			if (filename === basename(GLOBAL_STATE_FILE)) void applyGlobalState(readGlobalState());
 		});
 	};
@@ -915,7 +936,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 						.join(", ");
 		const context = readContextPercent(ctx);
 		return [
-			`Discord presence: ${enabled ? "enabled" : "disabled"} · ${connected ? `connected (${transport})` : "not connected"}`,
+			`Discord presence: ${enabled ? "enabled" : "disabled"} · ${rpc ? `connected (${transport})` : "not connected"}`,
 			`App: ${app.name ?? "?"} (${CLIENT_ID})`,
 			"",
 			lastActivity ? "Sent to Discord:" : "Would send (not connected yet):",
@@ -1135,8 +1156,8 @@ export default function discordPresence(pi: ExtensionAPI) {
 					await openSettings(ctx);
 					return;
 				case "refresh":
-					await flushPresence();
-					ctx.ui.notify("discord rich presence refreshed.", "info");
+					schedulePresenceUpdate();
+					ctx.ui.notify("discord rich presence refreshes within a few seconds.", "info");
 					return;
 				case "context":
 					if (arg !== "on" && arg !== "off") {
@@ -1148,7 +1169,7 @@ export default function discordPresence(pi: ExtensionAPI) {
 					return;
 				case "status": {
 					const report = await describeStatus(ctx);
-					ctx.ui.notify(report, connected ? "info" : "warning");
+					ctx.ui.notify(report, rpc ? "info" : "warning");
 					return;
 				}
 				default:

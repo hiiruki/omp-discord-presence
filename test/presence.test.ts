@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { basename, join } from "node:path";
 import {
 	activities,
+	discord,
 	githubRepo,
 	githubRepos,
 	network,
@@ -32,6 +33,7 @@ beforeEach(() => {
 	rmSync(APP_CACHE, { force: true });
 	githubRepos.clear();
 	network.discordApiUp = true;
+	discord.handshakeGate = Promise.resolve();
 	activities.length = 0; // each test only sees activities sent during it
 });
 afterEach(async () => {
@@ -85,6 +87,26 @@ describe("status", () => {
 			await session.emit("tool_approval_resolved", { toolCallId: "t", toolName: "bash", approved: true });
 			await waitForActivity((a) => a?.state?.startsWith("using tool · bash") === true, { since: mark });
 			expect(JSON.stringify(activities)).not.toContain("secret-dir");
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test(
+		"off then on during a slow handshake leaves a single connection, which off clears",
+		async () => {
+			const gate = Promise.withResolvers<void>();
+			discord.handshakeGate = gate.promise;
+			const dir = tempDir("odp-toggle-");
+			const session = track(await startSession({ cwd: dir }));
+			await session.run("off");
+			await session.run("on");
+			gate.resolve();
+			await waitForActivity((a) => a?.state?.startsWith("idle") === true);
+			expect(discord.connections.size).toBe(1);
+
+			await session.run("off");
+			await waitForActivity((a) => a === null);
 			removeDir(dir);
 		},
 		TIMEOUT,
@@ -304,6 +326,23 @@ describe("privacy", () => {
 });
 
 describe("settings", () => {
+	test(
+		"changing several settings in a row stays within Discord's rate limit and ends on the last one",
+		async () => {
+			const dir = tempDir("odp-rate-");
+			const session = track(await startSession({ cwd: dir }));
+			await waitForActivity((a) => a?.state?.startsWith("idle") === true);
+
+			const mark = activities.length;
+			await session.settings("Model", "Context usage", "Timer", "GitHub button", "Context usage", "Model", "This project");
+			await waitForActivity((a) => a?.details?.endsWith("private project") === true, { since: mark });
+			// Discord takes 5 updates per 20 s and may silently not show the rest, which could be the hide.
+			expect(activities.length - mark).toBeLessThanOrEqual(2);
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
 	test(
 		"a per-project override applies to that project and its subdirectories only",
 		async () => {
