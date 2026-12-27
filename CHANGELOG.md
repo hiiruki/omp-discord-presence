@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
 ### Added
 
 - **Project aliases:** `/discord-presence alias client work` shows this project under another name, also while it is hidden, instead of `private project`. It covers subdirectories, applies to every session, and can be set in `/discord-presence settings` too. `alias clear` removes it. The GitHub button isn't affected; hide the project to drop it.
@@ -156,7 +158,8 @@ First release on npm, ported from the pi `pi-discord-presence` extension to omp 
 - **`/discord-presence status`:** what Discord receives, the connection path, and why a logo or button is missing.
 - **WSL:** a bundled `npiperelay.exe` bridge, so no `socat` relay is needed. Sessions share one bridge, and another session takes it over when its owner exits.
 
-[Unreleased]: https://github.com/hiiruki/omp-discord-presence/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/hiiruki/omp-discord-presence/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/hiiruki/omp-discord-presence/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.4...v0.6.0
 [0.5.4]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/hiiruki/omp-discord-presence/compare/v0.5.2...v0.5.3
