@@ -32,7 +32,10 @@ const frame = (op: number, data: unknown) => {
 const READY = frame(1, { cmd: "DISPATCH", evt: "READY", data: { v: 1 } });
 
 /** Serves `discord-ipc-0`, calling `onFrame` for every complete frame the client sends. */
-const serve = (onFrame: (socket: Socket, op: number, data: { cmd?: string; nonce?: string } | string) => void) => {
+const serve = (
+	onFrame: (socket: Socket, op: number, data: { cmd?: string; nonce?: string } | string) => void,
+	dir = runtimeDir,
+) => {
 	server = createServer((socket) => {
 		let buffer = Buffer.alloc(0);
 		socket.on("error", () => {});
@@ -45,7 +48,7 @@ const serve = (onFrame: (socket: Socket, op: number, data: { cmd?: string; nonce
 			}
 		});
 	});
-	server.listen(join(runtimeDir, "discord-ipc-0"));
+	server.listen(join(dir, "discord-ipc-0"));
 };
 
 test("frames split across reads or merged into one are decoded, and pings are answered", async () => {
@@ -82,12 +85,22 @@ test("an error answer rejects the request", async () => {
 });
 
 test("connecting fails when Discord isn't running or refuses the handshake", async () => {
-	await expect(connectDiscordIpc("123", () => {})).rejects.toThrow("not running");
+	await expect(connectDiscordIpc("123", () => {}, async () => undefined)).rejects.toThrow("not running");
 
 	serve((socket, op) => {
 		if (op === 0) socket.write(frame(2, { code: 4000, message: "Invalid Client ID" }));
 	});
 	await expect(connectDiscordIpc("123", () => {})).rejects.toThrow();
+});
+
+test("Discord is found in the fallback dir when the shell's environment points elsewhere", async () => {
+	const discordDir = tempDir("odp-mac-");
+	serve((socket, op) => {
+		if (op === 0) socket.write(READY);
+	}, discordDir);
+	const client = await connectDiscordIpc("123", () => {}, async () => discordDir);
+	client.close();
+	removeDir(discordDir);
 });
 
 test("a dropped connection is reported once, but closing it ourselves is not", async () => {

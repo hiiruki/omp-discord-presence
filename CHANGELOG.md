@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **macOS:** omp never connected to Discord when the shell sets `XDG_RUNTIME_DIR`, or changes or drops `TMPDIR` (nix-shell, for example). The plugin now also looks in the folder macOS gives Discord.
+
 ## [0.5.1] - 2026-11-02
 
 ### Fixed

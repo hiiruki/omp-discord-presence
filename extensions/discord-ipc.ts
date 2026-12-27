@@ -1,8 +1,10 @@
 // Just enough of the Discord desktop app's local RPC protocol to set an activity: handshake, SET_ACTIVITY, ping and
 // close. Frames are a little-endian int32 opcode and length, then JSON.
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 const OP = { HANDSHAKE: 0, FRAME: 1, CLOSE: 2, PING: 3, PONG: 4 } as const;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -30,10 +32,24 @@ export type DiscordIpcClient = {
 type Message = { cmd?: string; evt?: string | null; nonce?: string; data?: { message?: string } | null };
 
 /** Where Discord listens: a named pipe on Windows, a Unix socket elsewhere. It takes the first free id of 0-9. */
-export const discordIpcPath = (id: number) => {
+export const discordIpcPath = (id: number, dir?: string) => {
 	if (process.platform === "win32") return `\\\\?\\pipe\\discord-ipc-${id}`;
 	const { XDG_RUNTIME_DIR, TMPDIR, TMP, TEMP } = process.env;
-	return join(XDG_RUNTIME_DIR || TMPDIR || TMP || TEMP || "/tmp", `discord-ipc-${id}`);
+	return join(dir || XDG_RUNTIME_DIR || TMPDIR || TMP || TEMP || "/tmp", `discord-ipc-${id}`);
+};
+
+let macTempDir: Promise<string | undefined> | undefined;
+/**
+ * macOS: the per-user temp dir, where Discord listens when it is started from the Dock. omp's shell can point elsewhere:
+ * nix-shell replaces TMPDIR, a clean environment drops it, and dotfiles may set XDG_RUNTIME_DIR.
+ */
+const findMacTempDir = async () => {
+	if (process.platform !== "darwin") return undefined;
+	// Absolute path: nix-shell can also put its own getconf first in PATH.
+	macTempDir ??= promisify(execFile)("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], { timeout: REQUEST_TIMEOUT_MS })
+		.then(({ stdout }) => stdout.trim() || undefined)
+		.catch(() => undefined);
+	return macTempDir;
 };
 
 const encode = (op: number, data: unknown) => {
@@ -51,13 +67,29 @@ const openSocket = (path: string) =>
 		socket.on("error", () => resolve(undefined));
 	});
 
+const findSocket = async (dir?: string) => {
+	for (let id = 0; id < 10; id++) {
+		const socket = await openSocket(discordIpcPath(id, dir));
+		if (socket) return socket;
+	}
+	return undefined;
+};
+
 /**
  * Connects to the Discord desktop app and completes the handshake. Rejects when Discord isn't running, refuses the
  * client id, or doesn't answer within 10 s. `onClose` fires once if the established connection drops.
+ * `findFallbackDir` is a test seam: tests must not reach the developer's own Discord.
  */
-export const connectDiscordIpc = async (clientId: string, onClose: () => void): Promise<DiscordIpcClient> => {
-	let found: Socket | undefined;
-	for (let id = 0; id < 10 && !found; id++) found = await openSocket(discordIpcPath(id));
+export const connectDiscordIpc = async (
+	clientId: string,
+	onClose: () => void,
+	findFallbackDir: () => Promise<string | undefined> = findMacTempDir,
+): Promise<DiscordIpcClient> => {
+	let found = await findSocket();
+	if (!found) {
+		const dir = await findFallbackDir();
+		if (dir) found = await findSocket(dir);
+	}
 	if (!found) throw new Error("Discord is not running");
 	const socket = found;
 
