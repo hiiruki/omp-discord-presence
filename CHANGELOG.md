@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - After `/move` or `/resume` into another project, Discord kept showing the first one. It now follows within 3 seconds.
+- A message Discord never sends, from another program serving its socket, could crash omp or make it use up memory.
 
 ## [0.5.3] - 2026-12-27
 

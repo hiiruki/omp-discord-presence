@@ -10,6 +10,8 @@ const OP = { HANDSHAKE: 0, FRAME: 1, CLOSE: 2, PING: 3, PONG: 4 } as const;
 const CONNECT_TIMEOUT_MS = 10_000;
 // Without it a Discord that stops answering would hang the clear on session shutdown.
 const REQUEST_TIMEOUT_MS = 5_000;
+// Discord's frames are a few KB. Whatever else serves the socket must not make omp buffer without limit.
+const MAX_FRAME_BYTES = 1024 * 1024;
 
 /** The SET_ACTIVITY payload, as Discord takes it. */
 export type Activity = {
@@ -143,11 +145,11 @@ export const connectDiscordIpc = async (
 			while (buffer.length >= 8) {
 				const op = buffer.readInt32LE(0);
 				const length = buffer.readInt32LE(4);
-				if (length < 0) return void socket.destroy();
+				if (length < 0 || length > MAX_FRAME_BYTES) return void socket.destroy();
 				if (buffer.length < 8 + length) return; // the rest of the frame is still on its way
-				let message: Message;
+				let message: Message | null;
 				try {
-					message = JSON.parse(buffer.subarray(8, 8 + length).toString()) as Message;
+					message = JSON.parse(buffer.subarray(8, 8 + length).toString()) as Message | null;
 				} catch {
 					return void socket.destroy(); // not Discord, or a corrupt stream
 				}
@@ -155,7 +157,7 @@ export const connectDiscordIpc = async (
 
 				if (op === OP.PING) socket.write(encode(OP.PONG, message));
 				else if (op === OP.CLOSE) return void socket.destroy(); // Discord refused the handshake or is shutting down
-				else if (op !== OP.FRAME) continue;
+				else if (op !== OP.FRAME || !message) continue; // a throw in this handler would crash omp
 				else if (message.cmd === "DISPATCH" && message.evt === "READY") {
 					ready = true;
 					clearTimeout(timeout);

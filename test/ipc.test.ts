@@ -71,6 +71,23 @@ test("frames split across reads or merged into one are decoded, and pings are an
 	client.close();
 });
 
+test("a frame that isn't an object is ignored, and one too big to be Discord's drops the connection", async () => {
+	const sockets: Socket[] = [];
+	serve((socket, op) => {
+		if (op !== 0) return;
+		sockets.push(socket);
+		socket.write(Buffer.concat([frame(1, null), READY]));
+	});
+
+	const { promise: dropped, resolve: onClose } = Promise.withResolvers<void>();
+	await connectDiscordIpc("123", onClose);
+	const header = Buffer.alloc(8);
+	header.writeInt32LE(1, 0);
+	header.writeInt32LE(1 << 30, 4);
+	sockets[0]!.write(header);
+	await dropped; // instead of buffering up to 1 GiB
+});
+
 test("an error answer rejects the request", async () => {
 	serve((socket, op, data) => {
 		if (op === 0) socket.write(READY);
