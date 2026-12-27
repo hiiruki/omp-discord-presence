@@ -1,7 +1,6 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
-import { PRIVATE_PROJECT_LABEL, projectName } from "./activity.ts";
 import type { PresenceSession } from "./session.ts";
-import { autoHideHint, openSettingsMenu } from "./settings-menu.ts";
+import { autoHideHint, describeShownName, openSettingsMenu } from "./settings-menu.ts";
 import { readSettings } from "./settings.ts";
 import { describeSession } from "./status-report.ts";
 
@@ -11,6 +10,8 @@ const SUBCOMMANDS: [value: string, description: string][] = [
 	["status", "What Discord receives, and why parts may be missing"],
 	["hide", "Show \"private project\" instead of this project's name"],
 	["show", "Show this project's name again"],
+	["alias", "Show another name for this project: alias <name>"],
+	["alias clear", "Stop showing another name for this project"],
 	["on", "Turn the presence on in every session"],
 	["off", "Turn the presence off in every session"],
 	["refresh", "Send the current status to Discord again"],
@@ -38,7 +39,8 @@ export const registerPresenceCommand = (pi: ExtensionAPI, getSession: () => Pres
 			if (!session) return;
 			session.followProject(ctx.cwd);
 			await session.applySettings(readSettings());
-			const [verb = "", arg] = args.trim().toLowerCase().split(/\s+/);
+			const input = args.trim();
+			const [verb = "", arg] = input.toLowerCase().split(/\s+/);
 			const action = verb || (session.settings.enabled ? "off" : "on");
 
 			switch (action) {
@@ -50,14 +52,24 @@ export const registerPresenceCommand = (pi: ExtensionAPI, getSession: () => Pres
 				case "hide":
 				case "private":
 					await session.setProjectHidden(ctx.cwd, true);
-					ctx.ui.notify(`project name hidden on discord; showing "${PRIVATE_PROJECT_LABEL}" instead.`, "info");
+					ctx.ui.notify(describeShownName(session), "info");
 					return;
 				case "show":
 				case "public":
 					await session.setProjectHidden(ctx.cwd, false);
 					if (session.autoHideReason) ctx.ui.notify(autoHideHint(session.autoHideReason), "warning");
-					else ctx.ui.notify(`project name "${projectName(ctx.cwd)}" visible on discord.`, "info");
+					else ctx.ui.notify(describeShownName(session), "info");
 					return;
+				case "alias": {
+					const alias = input.slice(verb.length).trim(); // as typed, unlike `arg`
+					if (!alias) {
+						ctx.ui.notify("usage: /discord-presence alias <name>|clear", "warning");
+						return;
+					}
+					await session.setAlias(ctx.cwd, alias.toLowerCase() === "clear" ? undefined : alias);
+					ctx.ui.notify(describeShownName(session), "info");
+					return;
+				}
 				case "settings":
 					if (ctx.hasUI) await openSettingsMenu(session, ctx);
 					else ctx.ui.notify("settings needs the interactive TUI; edit the settings file shown by /discord-presence status.", "warning");

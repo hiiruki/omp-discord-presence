@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { readHeadBranch } from "../src/git.ts";
 import { GITHUB_REMOTE } from "../src/github.ts";
 import { modelIconKey } from "../src/model-icons.ts";
-import { DEFAULT_SETTINGS, displaySettingsFor, isProjectHidden, type Settings } from "../src/settings.ts";
+import { aliasFor, DEFAULT_SETTINGS, displaySettingsFor, isProjectHidden, type Settings, withAlias } from "../src/settings.ts";
 import { formatDuration } from "../src/status-report.ts";
 import { removeDir, tempDir } from "./support.ts";
 
@@ -96,6 +96,24 @@ describe("per-project settings", () => {
 			showBranch: false,
 			showContext: false,
 		});
+	});
+});
+
+describe("project aliases", () => {
+	const client = resolve("/work/client");
+	const api = resolve("/work/client/api");
+	const aliasOf = (aliases: Settings["aliases"], cwd: string) => aliasFor({ ...DEFAULT_SETTINGS, aliases }, cwd);
+
+	test("a subdirectory uses and renames its project's alias, siblings don't", () => {
+		const named = withAlias({}, client, "client work");
+		expect(aliasOf(named, api)).toBe("client work");
+		expect(aliasOf(named, resolve("/work/client-old"))).toBeUndefined();
+		expect(withAlias(named, api, "side quest")).toEqual({ [client]: "side quest" });
+	});
+
+	test("clearing leaves no alias from a parent directory behind", () => {
+		const nested = { [client]: "client work", [api]: "the api", [resolve("/other")]: "other" };
+		expect(withAlias(nested, api, undefined)).toEqual({ [resolve("/other")]: "other" });
 	});
 });
 

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Project aliases:** `/discord-presence alias client work` shows this project under another name, also while it is hidden, instead of `private project`. It covers subdirectories, applies to every session, and can be set in `/discord-presence settings` too. `alias clear` removes it. The GitHub button isn't affected; hide the project to drop it.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

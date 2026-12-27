@@ -41,6 +41,8 @@ export type Settings = {
 	showBranch: boolean;
 	/** Per-project overrides of the display settings, keyed by absolute path (subdirectories included). */
 	projects: Record<string, ProjectOverrides>;
+	/** Names shown instead of a project's own, hidden or not, keyed by absolute path (subdirectories included). */
+	aliases: Record<string, string>;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -55,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	autoHide: "private",
 	showBranch: false,
 	projects: {},
+	aliases: {},
 };
 
 // On macOS and Windows, names that differ only in case (on macOS also in Unicode form) are the same folder, and omp
@@ -75,11 +78,23 @@ export const isProjectHidden = (cwd: string, hiddenProjects: string[]): boolean 
 export const withoutHidden = (cwd: string, hiddenProjects: string[]): string[] =>
 	hiddenProjects.filter((project) => !coversPath(cwd, project));
 
-/** The overrides entry for cwd: the deepest project path that covers it. */
-export const projectKeyFor = (cwd: string, projects: Settings["projects"]): string | undefined =>
+/** The entry for cwd in settings keyed by project: the deepest project path that covers it. */
+export const projectKeyFor = (cwd: string, projects: Record<string, unknown>): string | undefined =>
 	Object.keys(projects)
 		.filter((project) => coversPath(cwd, project))
 		.sort((a, b) => b.length - a.length)[0];
+
+export const aliasFor = ({ aliases }: Settings, cwd: string): string | undefined => {
+	const key = projectKeyFor(cwd, aliases);
+	return key && aliases[key];
+};
+
+/** `aliases` with cwd's project renamed, or without a name for it (`undefined`), one from a parent directory included. */
+export const withAlias = (aliases: Settings["aliases"], cwd: string, alias: string | undefined): Settings["aliases"] => {
+	const key = projectKeyFor(cwd, aliases) ?? cwd;
+	const others = Object.fromEntries(Object.entries(aliases).filter(([project]) => !coversPath(cwd, project)));
+	return alias === undefined ? others : { ...others, [key]: alias };
+};
 
 export const projectOverridesFor = (settings: Settings, cwd: string): ProjectOverrides => {
 	const key = projectKeyFor(cwd, settings.projects);
@@ -120,6 +135,13 @@ const parseProjects = (value: unknown): Settings["projects"] => {
 	return projects;
 };
 
+const parseAliases = (value: unknown): Settings["aliases"] =>
+	isRecord(value)
+		? Object.fromEntries(
+				Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim() !== ""),
+			)
+		: {};
+
 const parseAutoHide = ({ autoHide, autoHidePrivate }: Record<string, unknown>): AutoHide => {
 	// Before 0.6.0 this was the boolean autoHidePrivate.
 	if (autoHide === undefined) return autoHidePrivate === false ? "off" : "private";
@@ -144,6 +166,7 @@ const readSettingsFile = (): Settings | undefined => {
 			autoHide: parseAutoHide(parsed),
 			showBranch: parsed.showBranch === true,
 			projects: parseProjects(parsed.projects),
+			aliases: parseAliases(parsed.aliases),
 			timer: parsed.timer === "session" ? "session" : "prompt",
 			awayMinutes: parseMinutes(parsed.awayMinutes, DEFAULT_SETTINGS.awayMinutes),
 			clearMinutes: parseMinutes(parsed.clearMinutes, DEFAULT_SETTINGS.clearMinutes),

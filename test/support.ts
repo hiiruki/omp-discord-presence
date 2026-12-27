@@ -166,6 +166,7 @@ export const startSession = async ({
 		clearTimer: () => {},
 		ui: {
 			notify: (message: string) => notes.push(message),
+			input: async () => menuPicks.shift(),
 			select: async (_title: string, items: (string | { label: string })[]) => {
 				const want = menuPicks.shift() ?? "Done";
 				return items.map((item) => (typeof item === "string" ? item : item.label)).find((label) => label.startsWith(want));

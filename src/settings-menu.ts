@@ -14,6 +14,15 @@ import {
 } from "./settings.ts";
 import { DISPLAY_LABELS } from "./status-report.ts";
 
+/** The name Discord shows for the project now, and whether its GitHub button still gives it away. */
+export const describeShownName = (session: PresenceSession): string => {
+	const { alias, hidden, project } = session;
+	const shown = alias ?? (hidden ? PRIVATE_PROJECT_LABEL : projectName(project.cwd));
+	const link =
+		alias && session.activity().buttons ? " The GitHub button still links to its repo; /discord-presence hide removes it." : "";
+	return `this project shows as "${shown}" on discord.${link}`;
+};
+
 export const autoHideHint = (reason: string): string =>
 	`this project is hidden automatically (${reason}); change "Auto-hide" in /discord-presence settings to show it.`;
 
@@ -125,6 +134,23 @@ const projectItems = (session: PresenceSession, ctx: ExtensionContext, settings:
 	return items;
 };
 
+const aliasItems = (session: PresenceSession, ctx: ExtensionContext): MenuItem[] => {
+	const { alias } = session;
+	const items: MenuItem[] = [
+		{
+			label: `Name on Discord: ${alias ? `"${alias}"` : "its own"}`,
+			description: "Another name for this project, shown even while it is hidden",
+			run: async () => {
+				// An empty name changes nothing: clearing the alias by accident could reveal the real name.
+				const name = (await ctx.ui.input("Name on Discord, e.g. client work (empty: no change)"))?.trim();
+				if (name) await session.setAlias(ctx.cwd, name);
+			},
+		},
+	];
+	if (alias) items.push({ label: `Stop showing "${alias}"`, run: () => session.setAlias(ctx.cwd, undefined) });
+	return items;
+};
+
 /**
  * Interactive settings menu; every change is saved and applied live to all sessions. The first row switches
  * between editing the global defaults and overriding them for this project (and its subdirectories).
@@ -152,6 +178,7 @@ export const openSettingsMenu = async (session: PresenceSession, ctx: ExtensionC
 					return session.setProjectHidden(ctx.cwd, !hidden);
 				},
 			},
+			...aliasItems(session, ctx),
 			...(projectScope ? projectItems : globalItems)(session, ctx, settings),
 			{ label: "Done" },
 		];

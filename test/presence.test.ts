@@ -272,6 +272,40 @@ describe("privacy", () => {
 	);
 
 	test(
+		"an alias replaces the project's name in every session, also while hidden, and clearing it reveals nothing",
+		async () => {
+			const dir = githubRepo("acme/real-name");
+			const api = join(dir, "packages-api");
+			mkdirSync(api);
+			const session = track(await startSession({ cwd: dir }));
+			track(await startSession({ cwd: api }));
+			await waitForActivity((a) => a?.details?.endsWith("· packages-api") === true);
+
+			let mark = activities.length;
+			await session.run("alias Client Work");
+			expect(session.notes.at(-1)).toMatch(/"Client Work".*GitHub button still links/);
+			const named = (since: number) => activities.slice(since).filter((a) => a?.details?.endsWith("· Client Work"));
+			await waitForActivity(() => named(mark).length >= 2, { since: mark }); // both sessions
+			expect(named(mark)[0]?.buttons).toHaveLength(1);
+
+			mark = activities.length;
+			await session.run("hide");
+			const hidden = await waitForActivity((a) => a !== null && a.buttons === undefined, { since: mark });
+			expect(hidden?.details).toEndWith("· Client Work");
+
+			await session.settings("Name on Discord", "Side Quest");
+			await waitForActivity((a) => a?.details?.endsWith("· Side Quest") === true, { since: mark });
+
+			mark = activities.length;
+			await session.run("alias clear");
+			await waitForActivity((a) => a?.details?.endsWith("· private project") === true, { since: mark });
+			expect(JSON.stringify(activities.slice(mark))).not.toMatch(/real-name|packages-api/);
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test(
 		"a hidden project doesn't name the MCP server in use",
 		async () => {
 			const dir = tempDir("odp-mcp-");

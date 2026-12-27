@@ -10,10 +10,12 @@ import { IdleClock } from "./idle-clock.ts";
 import { OpenSessions } from "./open-sessions.ts";
 import { Project } from "./project.ts";
 import {
+	aliasFor,
 	displaySettingsFor,
 	isProjectHidden,
 	readSettings,
 	watchSettings,
+	withAlias,
 	withoutHidden,
 	writeSettings,
 	type DisplaySettings,
@@ -87,6 +89,11 @@ export class PresenceSession {
 		return displaySettingsFor(this.settings, this.project.cwd);
 	}
 
+	/** The user's own name for the project, shown whether or not it is hidden. */
+	get alias(): string | undefined {
+		return aliasFor(this.settings, this.project.cwd);
+	}
+
 	/** Why the project is hidden without the user asking for it; undefined when it isn't. */
 	get autoHideReason(): string | undefined {
 		const { repo } = this.project;
@@ -109,6 +116,7 @@ export class PresenceSession {
 			...this.#presence,
 			project: {
 				name: projectName(project.cwd),
+				alias: this.alias,
 				hidden: this.hidden,
 				branch: project.branch,
 				url: "url" in project.repo ? project.repo.url : undefined,
@@ -138,7 +146,7 @@ export class PresenceSession {
 
 	/** Takes over the settings on disk; most calls find nothing changed. Resolves once a turned-off presence is gone. */
 	async applySettings(next: Settings): Promise<void> {
-		const { settings: previous, display, hidden } = this;
+		const { settings: previous, display, hidden, alias } = this;
 		this.settings = next;
 
 		if (this.display.showBranch !== display.showBranch) void this.project.followBranch(this.display.showBranch);
@@ -148,7 +156,12 @@ export class PresenceSession {
 			this.idle.cleared = false;
 			this.idle.arm(this.status, next);
 		}
-		if (this.hidden !== hidden || previous.timer !== next.timer || !isDeepStrictEqual(this.display, display)) {
+		if (
+			this.hidden !== hidden ||
+			this.alias !== alias ||
+			previous.timer !== next.timer ||
+			!isDeepStrictEqual(this.display, display)
+		) {
 			this.connection.update();
 		}
 
@@ -167,6 +180,11 @@ export class PresenceSession {
 		const { hiddenProjects } = readSettings();
 		if (hide === isProjectHidden(cwd, hiddenProjects)) return;
 		await this.changeSettings({ hiddenProjects: hide ? [...hiddenProjects, cwd] : withoutHidden(cwd, hiddenProjects) });
+	}
+
+	/** Shows the project at cwd under another name, or under its own again (`undefined`). */
+	setAlias(cwd: string, alias: string | undefined): Promise<void> {
+		return this.changeSettings({ aliases: withAlias(readSettings().aliases, cwd, alias) });
 	}
 
 	async shutdown(): Promise<void> {

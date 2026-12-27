@@ -23,7 +23,8 @@ const STATUS_LABELS: Record<PresenceStatus, string> = {
 export type Model = { provider: string; id: string };
 
 export type ActivityInput = StatusDetail & {
-	project: { name: string; hidden: boolean; branch?: string; url?: string };
+	/** `alias` is the user's own name for the project, made to be shown even when it is hidden. */
+	project: { name: string; alias?: string; hidden: boolean; branch?: string; url?: string };
 	display: DisplaySettings;
 	model?: Model;
 	effort?: string;
@@ -77,7 +78,7 @@ export const buildActivity = (input: ActivityInput): Activity => {
 	const smallImage = display.showModel && model ? modelIconKey(model) : undefined;
 	const context =
 		display.showContext && input.contextPercent !== undefined ? `context ${input.contextPercent}%` : undefined;
-	const name = project.hidden ? PRIVATE_PROJECT_LABEL : project.name;
+	const name = project.alias ?? (project.hidden ? PRIVATE_PROJECT_LABEL : project.name);
 	// A branch name can reveal what a hidden project is, so it goes with the project name.
 	const branch = display.showBranch && project.branch && !project.hidden ? ` @ ${project.branch}` : "";
 	const join = (...parts: (string | undefined)[]) => truncate(parts.filter(Boolean).join(" · "));

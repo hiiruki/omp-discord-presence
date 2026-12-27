@@ -23,7 +23,7 @@ using tool · bash · anthropic/claude-opus-4 · effort: high
 - **Subagents as a party:** running task/eval subagents show as `(3 of 4)`.
 - **Optional extras:** git branch (`project @ main`) and context-window usage (`context 42%`), both off by default.
 - **Privacy:**
-  - hide any project's name with `/discord-presence hide`;
+  - hide any project's name with `/discord-presence hide`, or show another one with `/discord-presence alias client work`;
   - private GitHub repos are hidden automatically and fail closed, or everything that isn't a public GitHub repo, if you want it strict;
   - the model, button and branch can each be turned off;
   - goal objectives, plan paths, approval reasons and retry errors are never sent.
@@ -229,6 +229,8 @@ flowchart TD
     BRQ -- "no" --> NN["name"]
 ```
 
+An [alias](#aliases) takes the place of the folder name or `private project`, and changes nothing else.
+
 ### Connecting to Discord
 
 ```mermaid
@@ -298,8 +300,9 @@ Inside omp:
 /discord-presence off
 /discord-presence on
 /discord-presence refresh
-/discord-presence hide     # hide this project's name (alias: private)
-/discord-presence show     # show this project's name again (alias: public)
+/discord-presence hide     # hide this project's name (or: private)
+/discord-presence show     # show this project's name again (or: public)
+/discord-presence alias client work   # show this project as "client work"; alias clear removes it
 /discord-presence context on|off   # show context-window usage (off by default)
 ```
 
@@ -314,6 +317,7 @@ Press Tab after `/discord-presence ` to pick a subcommand from a list with short
 │  ❯ Editing: all projects                            │
 │      Enter switches between global defaults and…    │
 │    This project: visible                            │
+│    Name on Discord: its own                         │
 │    Presence: on                                     │
 │    Auto-hide: private GitHub repos                  │
 │    Model, effort & logo: shown                      │
@@ -331,6 +335,7 @@ Press Tab after `/discord-presence ` to pick a subcommand from a list with short
 | --- | --- | --- |
 | Presence | on | Show omp activity on Discord, for every session. |
 | This project | visible | Show the folder name, or `private project` (same as `hide` / `show`). Shows `hidden (auto-hide)` when auto-hidden. |
+| Name on Discord | its own | Another name for this project, see [Aliases](#aliases). |
 | Auto-hide | private GitHub repos | Which projects show as `private project` on their own: private GitHub repos (or when the visibility can't be checked), all but public GitHub repos, or nothing. |
 | Model, effort & logo | shown | When hidden, the model, its effort and the model logo are left out; the logo would reveal the model's maker. |
 | GitHub button | shown | The **View on GitHub** button for public repos. |
@@ -350,6 +355,7 @@ Press Enter on **Editing** to switch from the global defaults to **this project*
 ╭─ Discord presence settings ─────────────────────────╮
 │  ❯ Editing: this project (work-repo)                │
 │    This project: visible                            │
+│    Name on Discord: its own                         │
 │    Model, effort & logo: hidden · this project      │
 │    GitHub button: hidden · this project             │
 │    Git branch: shown · this project                 │
@@ -394,6 +400,14 @@ Settings: /home/me/.omp/agent/discord-presence-state.json
 - **Private data:** goal objectives, plan paths, retry errors and the hidden-project list are never shown.
 - **Settings:** the file in use, and whether it is broken.
 
+### Aliases
+
+`/discord-presence alias client work` shows the current project, subdirectories included, as `client work` instead of its folder name. **Name on Discord** in the settings menu does the same.
+
+- **Hidden projects** show the alias instead of `private project`, so you can hide what a project is and still tell your projects apart.
+- **It only changes the name.** A visible project keeps its GitHub button and branch, and the button links to the real repo. Hide the project to leave both out.
+- **To remove it:** `/discord-presence alias clear`. A hidden project goes back to `private project`, a visible one to its folder name.
+
 ### Hidden projects and storage
 
 `hide` replaces the project name with `private project` on Discord. It applies to the current directory and everything below it, so a session started in a subdirectory of a hidden project stays hidden. `show` removes every hidden entry that covers the current directory. In a hidden project, MCP tools show as `MCP tool`, since their names contain the server's.
@@ -420,6 +434,9 @@ With `omp --profile <name>`, that is the profile's agent directory (`~/.omp/prof
   "showBranch": false,
   "projects": {
     "/home/me/work/client-app": { "showModel": false, "showButton": false }
+  },
+  "aliases": {
+    "/home/me/work/secret-client": "client work"
   }
 }
 ```
