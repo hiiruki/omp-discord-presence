@@ -1,33 +1,32 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { once } from "node:events";
 import { createServer, type Server, type Socket } from "node:net";
-import { join } from "node:path";
-import { connectDiscordIpc } from "../extensions/discord-ipc.ts";
-import { removeDir, tempDir } from "./support.ts";
+import { connectDiscordIpc, discordIpcPath } from "../extensions/discord-ipc.ts";
+import { fakeDiscord, frame, removeDir, tempDir } from "./support.ts";
 
 // A Discord that misbehaves in the ways the real one may: split and merged frames, pings, refusals, drops.
-// Each test gets its own socket dir, away from the fake Discord the presence tests share.
+// Each test gets its own socket dir. Windows has a single pipe name instead, so the fake Discord that the presence
+// tests share steps aside, and every server is fully closed before the next one listens.
 const realRuntimeDir = process.env.XDG_RUNTIME_DIR;
 let runtimeDir: string;
 let server: Server | undefined;
 
+beforeAll(async () => {
+	await once(fakeDiscord.close(), "close");
+});
+afterAll(() => {
+	fakeDiscord.listen(discordIpcPath(0)).unref();
+});
 beforeEach(() => {
 	runtimeDir = tempDir("odp-ipc-");
 	process.env.XDG_RUNTIME_DIR = runtimeDir;
 });
-afterEach(() => {
-	server?.close();
+afterEach(async () => {
+	if (server) await once(server.close(), "close");
 	server = undefined;
 	process.env.XDG_RUNTIME_DIR = realRuntimeDir;
 	removeDir(runtimeDir);
 });
-
-const frame = (op: number, data: unknown) => {
-	const body = Buffer.from(JSON.stringify(data));
-	const header = Buffer.alloc(8);
-	header.writeInt32LE(op, 0);
-	header.writeInt32LE(body.length, 4);
-	return Buffer.concat([header, body]);
-};
 
 const READY = frame(1, { cmd: "DISPATCH", evt: "READY", data: { v: 1 } });
 
@@ -48,7 +47,7 @@ const serve = (
 			}
 		});
 	});
-	server.listen(join(dir, "discord-ipc-0"));
+	server.listen(discordIpcPath(0, dir));
 };
 
 test("frames split across reads or merged into one are decoded, and pings are answered", async () => {

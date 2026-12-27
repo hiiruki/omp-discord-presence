@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { getAgentDir } from "@oh-my-pi/pi-utils";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	activities,
 	githubRepo,
@@ -45,7 +45,7 @@ describe("status", () => {
 		async () => {
 			const dir = tempDir("odp-plain-");
 			const session = track(await startSession({ cwd: dir }));
-			const name = dir.split("/").at(-1)!;
+			const name = basename(dir);
 
 			const idle = await waitForActivity((a) => a?.state?.startsWith("idle") === true);
 			expect(idle?.details).toMatch(new RegExp(`^omp v\\S+ · ${name}$`));
@@ -144,14 +144,15 @@ describe("privacy", () => {
 		TIMEOUT,
 	);
 
-	test.skipIf(process.platform !== "darwin")(
-		"on macOS a hidden project stays hidden when its path is typed in another case or Unicode form",
+	test.skipIf(process.platform === "linux")(
+		"a hidden project stays hidden when its path is typed in another case, or on macOS in another Unicode form",
 		async () => {
 			const parent = tempDir("odp-case-");
 			const dir = join(parent, "Café-Client".normalize("NFC"));
 			mkdirSync(dir);
 			writeFileSync(STATE_FILE, JSON.stringify({ hiddenProjects: [dir] }));
-			track(await startSession({ cwd: join(parent, "café-client".normalize("NFD")) }));
+			const typed = "café-client".normalize(process.platform === "darwin" ? "NFD" : "NFC");
+			track(await startSession({ cwd: join(parent, typed) }));
 
 			const first = await waitForActivity((a) => a !== null);
 			expect(first?.details).toMatch(/· private project$/);
@@ -278,7 +279,7 @@ describe("subagents", () => {
 			await subs[2]!.emit("agent_end");
 			// The party disappears while the main agent is still in the task tool. Scoped to this project so a stray
 			// frame from another session can't satisfy it; on timeout the error shows the last activity.
-			const name = dir.split("/").at(-1)!;
+			const name = basename(dir);
 			await waitForActivity(
 				(a) => a?.details?.endsWith(name) === true && a.party === undefined && a.state?.startsWith("using tool · task") === true,
 				{ since: mark },
@@ -315,7 +316,7 @@ describe("timer and hover", () => {
 		"the timer restarts with each prompt by default, and stays at the session start when set to session",
 		async () => {
 			const dir = tempDir("odp-timer-");
-			const name = dir.split("/").at(-1)!;
+			const name = basename(dir);
 			const session = track(await startSession({ cwd: dir }));
 			const first = await waitForActivity((a) => a?.state?.startsWith("idle") === true);
 			const sessionStart = first!.timestamps!.start!;

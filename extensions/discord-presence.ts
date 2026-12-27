@@ -1111,14 +1111,15 @@ export default function discordPresence(pi: ExtensionAPI) {
 		({ showContext, showModel, showButton, showBranch } = effectiveSettings(state, cwd));
 		const key = projectKeyFor(cwd, state.projects);
 		projectOverrides = key ? state.projects[key]! : {};
+		const now = Date.now();
 		updatePresence({
 			status: "idle",
 			model: ctx.model,
 			contextPercent: readContextPercent(ctx),
-			startedAt: Date.now(),
+			startedAt: now,
 		});
 		if (!sessionMarker) {
-			sessionStartedAt = Date.now();
+			sessionStartedAt = now;
 			registerSession();
 		}
 		// Discord hides the small (brand) image without a large one: start from the cached app icon, then refresh it.

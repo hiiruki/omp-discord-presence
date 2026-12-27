@@ -5,7 +5,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startFakeDiscord, stubNetwork } from "./support.ts";
+import { discordIpcPath } from "../extensions/discord-ipc.ts";
+import { fakeDiscord, stubNetwork } from "./support.ts";
 
 // Settings live in omp's agent dir. Bun's os.homedir() ignores a changed HOME, so override the agent dir itself.
 const agentDir = mkdtempSync(join(tmpdir(), "odp-agent-"));
@@ -21,4 +22,4 @@ if (getAgentDir() !== agentDir) {
 }
 
 stubNetwork();
-startFakeDiscord(join(process.env.XDG_RUNTIME_DIR, "discord-ipc-0")).unref();
+fakeDiscord.listen(discordIpcPath(0)).unref();

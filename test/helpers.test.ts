@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import {
 	DEFAULT_STATE,
 	effectiveSettings,
@@ -58,13 +59,13 @@ describe("per-project settings", () => {
 		...DEFAULT_STATE,
 		showBranch: false,
 		projects: {
-			"/work/client": { showButton: false, showBranch: true },
-			"/work/client/packages/api": { showModel: false },
+			[resolve("/work/client")]: { showButton: false, showBranch: true },
+			[resolve("/work/client/packages/api")]: { showModel: false },
 		},
 	};
 
 	test("a project overrides only the settings it lists", () => {
-		expect(effectiveSettings(state, "/work/client")).toEqual({
+		expect(effectiveSettings(state, resolve("/work/client"))).toEqual({
 			showModel: true,
 			showButton: false,
 			showBranch: true,
@@ -73,7 +74,7 @@ describe("per-project settings", () => {
 	});
 
 	test("the closest project wins; it does not inherit its parent's overrides", () => {
-		expect(effectiveSettings(state, "/work/client/packages/api/src")).toEqual({
+		expect(effectiveSettings(state, resolve("/work/client/packages/api/src"))).toEqual({
 			showModel: false,
 			showButton: true,
 			showBranch: false,
@@ -82,7 +83,7 @@ describe("per-project settings", () => {
 	});
 
 	test("a sibling folder sharing a name prefix is not covered", () => {
-		expect(effectiveSettings(state, "/work/client-old")).toEqual({
+		expect(effectiveSettings(state, resolve("/work/client-old"))).toEqual({
 			showModel: true,
 			showButton: true,
 			showBranch: false,
@@ -103,9 +104,10 @@ describe("hidden project typed in another case", () => {
 		["linux", false], // a different folder there
 	])("%s -> hidden: %p", (platform, hidden) => {
 		Object.defineProperty(process, "platform", { value: platform });
-		expect(isProjectHidden("/work/secret", ["/Work/Secret"])).toBe(hidden);
-		expect(isProjectHidden("/work/secret/src", ["/Work/Secret"])).toBe(hidden);
-		expect(isProjectHidden("/work/secret-old", ["/Work/Secret"])).toBe(false);
+		const project = resolve("/Work/Secret");
+		expect(isProjectHidden(resolve("/work/secret"), [project])).toBe(hidden);
+		expect(isProjectHidden(resolve("/work/secret/src"), [project])).toBe(hidden);
+		expect(isProjectHidden(resolve("/work/secret-old"), [project])).toBe(false);
 	});
 });
 

@@ -59,7 +59,7 @@ pnpm sync-icons                            # after bumping lobe-icons or @oh-my-
   - `test/icons.test.ts`: the generated logo data;
   - `test/ipc.test.ts`: the IPC client against a misbehaving Discord (split frames, pings, refusals, drops);
   - `test/presence.test.ts`: end-to-end against the fake Discord in `test/support.ts`.
-- **Isolation:** tests run in a throwaway agent dir (`PI_CODING_AGENT_DIR`) and Discord socket (`XDG_RUNTIME_DIR`), set up by `test/preload.ts`. Bun's `os.homedir()` ignores a changed `HOME`, so never rely on `HOME` for isolation. The same applies to manual experiments: point `PI_CODING_AGENT_DIR` at a temp dir, and never write to the maintainer's real `~/.omp/agent/discord-presence-state.json`.
+- **Isolation:** tests run in a throwaway agent dir (`PI_CODING_AGENT_DIR`) and Discord socket (`XDG_RUNTIME_DIR`), set up by `test/preload.ts`. Windows has one fixed pipe name instead of a socket path, so quit Discord there before running the tests. Bun's `os.homedir()` ignores a changed `HOME`, so never rely on `HOME` for isolation. The same applies to manual experiments: point `PI_CODING_AGENT_DIR` at a temp dir, and never write to the maintainer's real `~/.omp/agent/discord-presence-state.json`.
 - **No network:** the network is stubbed. Add new endpoints to `stubNetwork` instead of reaching the internet.
 - **Timing:** wait with `waitForActivity`, never fixed sleeps. Updates are 4 s apart, so give multi-step tests `TIMEOUT`.
 - **Check the test can fail:** when fixing a bug, make sure the new test fails without the fix.

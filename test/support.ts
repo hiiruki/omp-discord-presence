@@ -50,38 +50,36 @@ export const stubNetwork = () => {
 	};
 };
 
-/** Fake Discord desktop IPC: answers the handshake and every command, recording activities. */
-export const startFakeDiscord = (socketPath: string) => {
-	const encode = (op: number, data: unknown) => {
-		const body = Buffer.from(JSON.stringify(data));
-		const header = Buffer.alloc(8);
-		header.writeInt32LE(op, 0);
-		header.writeInt32LE(body.length, 4);
-		return Buffer.concat([header, body]);
-	};
-	const server = createServer((socket) => {
-		let buffer = Buffer.alloc(0);
-		socket.on("error", () => {});
-		socket.on("data", (chunk: Buffer) => {
-			buffer = Buffer.concat([buffer, chunk]);
-			while (buffer.length >= 8) {
-				const op = buffer.readInt32LE(0);
-				const length = buffer.readInt32LE(4);
-				if (buffer.length < 8 + length) return;
-				const message = JSON.parse(buffer.subarray(8, 8 + length).toString());
-				buffer = buffer.subarray(8 + length);
-				if (op === 0) {
-					socket.write(encode(1, { cmd: "DISPATCH", evt: "READY", data: { v: 1, config: {}, user: { id: "1" } } }));
-				} else if (op === 1) {
-					if (message.cmd === "SET_ACTIVITY") activities.push(message.args?.activity ?? null);
-					socket.write(encode(1, { cmd: message.cmd, nonce: message.nonce, evt: null, data: null }));
-				}
-			}
-		});
-	});
-	server.listen(socketPath);
-	return server;
+/** A Discord IPC frame. */
+export const frame = (op: number, data: unknown) => {
+	const body = Buffer.from(JSON.stringify(data));
+	const header = Buffer.alloc(8);
+	header.writeInt32LE(op, 0);
+	header.writeInt32LE(body.length, 4);
+	return Buffer.concat([header, body]);
 };
+
+/** Fake Discord desktop IPC: answers the handshake and every command, recording activities. Preload starts it. */
+export const fakeDiscord = createServer((socket) => {
+	let buffer = Buffer.alloc(0);
+	socket.on("error", () => {});
+	socket.on("data", (chunk: Buffer) => {
+		buffer = Buffer.concat([buffer, chunk]);
+		while (buffer.length >= 8) {
+			const op = buffer.readInt32LE(0);
+			const length = buffer.readInt32LE(4);
+			if (buffer.length < 8 + length) return;
+			const message = JSON.parse(buffer.subarray(8, 8 + length).toString());
+			buffer = buffer.subarray(8 + length);
+			if (op === 0) {
+				socket.write(frame(1, { cmd: "DISPATCH", evt: "READY", data: { v: 1, config: {}, user: { id: "1" } } }));
+			} else if (op === 1) {
+				if (message.cmd === "SET_ACTIVITY") activities.push(message.args?.activity ?? null);
+				socket.write(frame(1, { cmd: message.cmd, nonce: message.nonce, evt: null, data: null }));
+			}
+		}
+	});
+});
 
 /** Polls the recorded activities (from `since`) until one satisfies `predicate`. */
 export const waitForActivity = async (
