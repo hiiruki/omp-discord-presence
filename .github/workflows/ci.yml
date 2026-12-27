@@ -13,7 +13,11 @@ permissions:
 jobs:
   check:
     name: Typecheck, lint and test
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest] # some tests only run on macOS
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
