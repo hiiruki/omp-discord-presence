@@ -39,9 +39,9 @@ const describeButton = ({ display, hidden, project: { repo } }: PresenceSession)
 	return "url" in repo ? `View on GitHub → ${repo.url}` : `none (${repo.reason})`;
 };
 
-const describeVisibility = ({ settings, autoHidden, project: { cwd, repo } }: PresenceSession): string => {
+const describeVisibility = ({ settings, autoHideReason, project: { cwd } }: PresenceSession): string => {
 	if (isProjectHidden(cwd, settings.hiddenProjects)) return "hidden";
-	return autoHidden ? `hidden automatically (${"reason" in repo ? repo.reason : ""})` : "visible";
+	return autoHideReason ? `hidden automatically (${autoHideReason})` : "visible";
 };
 
 const describeIdle = ({ idle, status, settings: { awayMinutes, clearMinutes } }: PresenceSession): string => {

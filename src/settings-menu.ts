@@ -2,19 +2,26 @@ import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { PRIVATE_PROJECT_LABEL, projectName } from "./activity.ts";
 import type { PresenceSession } from "./session.ts";
 import {
+	AUTO_HIDE_MODES,
 	DEFAULT_SETTINGS,
 	DISPLAY_SETTINGS,
 	isProjectHidden,
 	projectKeyFor,
 	readSettings,
 	withOverride,
+	type AutoHide,
 	type Settings,
 } from "./settings.ts";
 import { DISPLAY_LABELS } from "./status-report.ts";
 
-export const SHOW_PRIVATE_HINT =
-	"this project is hidden because its GitHub repo is private (or its visibility can't be checked); turn off \"Auto-hide private repos\" in /discord-presence settings to show it.";
+export const autoHideHint = (reason: string): string =>
+	`this project is hidden automatically (${reason}); change "Auto-hide" in /discord-presence settings to show it.`;
 
+const AUTO_HIDE_LABELS: Record<AutoHide, string> = {
+	private: "private GitHub repos",
+	strict: "all but public GitHub repos",
+	off: "nothing",
+};
 const AWAY_CHOICES = [5, 10, 15, 30, 60, 0];
 const describeAway = (minutes: number) => (minutes > 0 ? `${minutes} min` : "never");
 const CLEAR_CHOICES = [60, 120, 240, 480, 0];
@@ -26,14 +33,14 @@ const shown = (on: boolean) => (on ? "shown" : "hidden");
 const onOff = (on: boolean) => (on ? "on" : "off");
 
 /** Lets the user pick one of `choices`; undefined on Esc. */
-const pickMinutes = async (
+const pick = async <T>(
 	ctx: ExtensionContext,
 	title: string,
-	choices: number[],
-	describe: (minutes: number) => string,
-	{ current, fallback }: { current: number; fallback: number },
-): Promise<number | undefined> => {
-	const labels = choices.map((minutes) => describe(minutes) + (minutes === fallback ? " (default)" : ""));
+	choices: readonly T[],
+	describe: (choice: T) => string,
+	{ current, fallback }: { current: T; fallback: T },
+): Promise<T | undefined> => {
+	const labels = choices.map((choice) => describe(choice) + (choice === fallback ? " (default)" : ""));
 	const picked = await ctx.ui.select(title, labels, { initialIndex: Math.max(0, choices.indexOf(current)) });
 	return choices[labels.indexOf(picked ?? "")];
 };
@@ -45,9 +52,15 @@ const globalItems = (session: PresenceSession, ctx: ExtensionContext, settings: 
 		run: () => session.changeSettings({ enabled: !settings.enabled }),
 	},
 	{
-		label: `Auto-hide private repos: ${onOff(settings.autoHidePrivate)}`,
-		description: `"${PRIVATE_PROJECT_LABEL}" when origin is a private GitHub repo`,
-		run: () => session.changeSettings({ autoHidePrivate: !settings.autoHidePrivate }),
+		label: `Auto-hide: ${AUTO_HIDE_LABELS[settings.autoHide]}`,
+		description: `Projects shown as "${PRIVATE_PROJECT_LABEL}" without hiding them yourself`,
+		run: async () => {
+			const autoHide = await pick(ctx, "Auto-hide", AUTO_HIDE_MODES, (mode) => AUTO_HIDE_LABELS[mode], {
+				current: settings.autoHide,
+				fallback: DEFAULT_SETTINGS.autoHide,
+			});
+			if (autoHide) await session.changeSettings({ autoHide });
+		},
 	},
 	...DISPLAY_SETTINGS.map((setting) => ({
 		label: `${DISPLAY_LABELS[setting][0]}: ${shown(settings[setting])}`,
@@ -63,7 +76,7 @@ const globalItems = (session: PresenceSession, ctx: ExtensionContext, settings: 
 		label: `Away after: ${describeAway(settings.awayMinutes)}`,
 		description: "Idle time before the status turns away",
 		run: async () => {
-			const minutes = await pickMinutes(ctx, "Away after", AWAY_CHOICES, describeAway, {
+			const minutes = await pick(ctx, "Away after", AWAY_CHOICES, describeAway, {
 				current: settings.awayMinutes,
 				fallback: DEFAULT_SETTINGS.awayMinutes,
 			});
@@ -74,7 +87,7 @@ const globalItems = (session: PresenceSession, ctx: ExtensionContext, settings: 
 		label: `Clear after: ${describeClear(settings.clearMinutes)}`,
 		description: "Idle time before omp disappears from Discord, until the next prompt",
 		run: async () => {
-			const minutes = await pickMinutes(ctx, "Clear after", CLEAR_CHOICES, describeClear, {
+			const minutes = await pick(ctx, "Clear after", CLEAR_CHOICES, describeClear, {
 				current: settings.clearMinutes,
 				fallback: DEFAULT_SETTINGS.clearMinutes,
 			});
@@ -132,10 +145,10 @@ export const openSettingsMenu = async (session: PresenceSession, ctx: ExtensionC
 				},
 			},
 			{
-				label: `This project: ${hidden ? "hidden" : session.autoHidden ? "hidden (private repo)" : "visible"}`,
+				label: `This project: ${hidden ? "hidden" : session.autoHideReason ? "hidden (auto-hide)" : "visible"}`,
 				description: `Show "${name}" or "${PRIVATE_PROJECT_LABEL}"`,
 				run: () => {
-					if (!hidden && session.autoHidden) return ctx.ui.notify(SHOW_PRIVATE_HINT, "warning");
+					if (!hidden && session.autoHideReason) return ctx.ui.notify(autoHideHint(session.autoHideReason), "warning");
 					return session.setProjectHidden(ctx.cwd, !hidden);
 				},
 			},

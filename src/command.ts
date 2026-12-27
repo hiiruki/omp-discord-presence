@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { PRIVATE_PROJECT_LABEL, projectName } from "./activity.ts";
 import type { PresenceSession } from "./session.ts";
-import { openSettingsMenu, SHOW_PRIVATE_HINT } from "./settings-menu.ts";
+import { autoHideHint, openSettingsMenu } from "./settings-menu.ts";
 import { readSettings } from "./settings.ts";
 import { describeSession } from "./status-report.ts";
 
@@ -55,7 +55,7 @@ export const registerPresenceCommand = (pi: ExtensionAPI, getSession: () => Pres
 				case "show":
 				case "public":
 					await session.setProjectHidden(ctx.cwd, false);
-					if (session.autoHidden) ctx.ui.notify(SHOW_PRIVATE_HINT, "warning");
+					if (session.autoHideReason) ctx.ui.notify(autoHideHint(session.autoHideReason), "warning");
 					else ctx.ui.notify(`project name "${projectName(ctx.cwd)}" visible on discord.`, "info");
 					return;
 				case "settings":

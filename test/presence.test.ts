@@ -227,6 +227,51 @@ describe("privacy", () => {
 	);
 
 	test(
+		"strict auto-hide shows public GitHub repos only, and says why a project is hidden",
+		async () => {
+			const plain = tempDir("odp-plain-client-");
+			const gitlab = githubRepo("acme/gitlab-client");
+			execFileSync("git", ["-C", gitlab, "remote", "set-url", "origin", "git@gitlab.com:acme/gitlab-client.git"]);
+			const open = githubRepo("acme/open-strict");
+			const session = track(await startSession({ cwd: plain }));
+			await waitForActivity((a) => a?.details?.endsWith(`· ${basename(plain)}`) === true); // the default shows it
+
+			let mark = activities.length;
+			await session.settings("Auto-hide", "all but public");
+			await waitForActivity((a) => a?.details?.endsWith("· private project") === true, { since: mark });
+			await session.run("show");
+			expect(session.notes.at(-1)).toContain("no git origin remote");
+
+			mark = activities.length;
+			track(await startSession({ cwd: gitlab }));
+			track(await startSession({ cwd: open }));
+			const shown = await waitForActivity((a) => a?.details?.endsWith("· open-strict") === true, { since: mark });
+			expect(shown?.buttons).toHaveLength(1);
+			await waitForActivity((a) => a?.details?.endsWith("· private project") === true, { since: mark });
+			expect(JSON.stringify(activities.slice(mark))).not.toMatch(/gitlab-client|odp-plain-client/);
+			for (const dir of [plain, gitlab, open]) removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test.each([
+		["{ autoHidePrivate: false } from before 0.6.0 still shows a private repo", { autoHidePrivate: false }, "· old-choice"],
+		["a misspelled auto-hide mode hides", { autoHide: "of" }, "· private project"],
+	])(
+		"%s",
+		async (_name, settings, ending) => {
+			writeFileSync(STATE_FILE, JSON.stringify(settings));
+			githubRepos.set("acme/old-choice", 404);
+			const dir = githubRepo("acme/old-choice");
+			track(await startSession({ cwd: dir }));
+			const first = await waitForActivity((a) => a !== null);
+			expect(first?.details).toEndWith(ending);
+			removeDir(dir);
+		},
+		TIMEOUT,
+	);
+
+	test(
 		"a hidden project doesn't name the MCP server in use",
 		async () => {
 			const dir = tempDir("odp-mcp-");

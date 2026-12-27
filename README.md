@@ -24,7 +24,7 @@ using tool · bash · anthropic/claude-opus-4 · effort: high
 - **Optional extras:** git branch (`project @ main`) and context-window usage (`context 42%`), both off by default.
 - **Privacy:**
   - hide any project's name with `/discord-presence hide`;
-  - private GitHub repos are hidden automatically and fail closed;
+  - private GitHub repos are hidden automatically and fail closed, or everything that isn't a public GitHub repo, if you want it strict;
   - the model, button and branch can each be turned off;
   - goal objectives, plan paths, approval reasons and retry errors are never sent.
 - **Settings menu** in the omp TUI (`/discord-presence settings`), with **per-project overrides**. Every change applies live to all running sessions.
@@ -80,8 +80,8 @@ When `origin` points to a **private** GitHub repo, the project name is replaced 
 
 - **Fails closed:** if the visibility can't be checked (offline, GitHub rate limit) and there is no cached answer, the project is hidden too. The same goes for a repo git can't read.
 - **No early leak:** without a cached answer, nothing is sent to Discord until the check finishes, at most 5 seconds.
-- **Not covered:** origins that aren't recognizably GitHub, such as SSH host aliases like `git@github-work:owner/repo` or GitHub Enterprise hosts. Hide those with `/discord-presence hide`.
-- **To show a private repo's name anyway:** turn off **Auto-hide private repos** in `/discord-presence settings`. `/discord-presence show` says so when a project is auto-hidden.
+- **Not covered by default:** origins that aren't recognizably GitHub, such as GitLab, GitHub Enterprise or SSH host aliases like `git@github-work:owner/repo`. Hide those with `/discord-presence hide`, or set **Auto-hide** in `/discord-presence settings` to *all but public GitHub repos*. Then any project shows as `private project` unless GitHub confirms that its repo is public, folders without git included.
+- **To show a private repo's name anyway:** set **Auto-hide** to *nothing*. `/discord-presence show` says so when a project is auto-hidden.
 
 Works out of the box on Windows, macOS, Linux and WSL. No Discord setup, relay, or `socat` needed on the user's side.
 
@@ -216,12 +216,14 @@ flowchart TD
     S["session cwd"] --> H{"in hiddenProjects?<br/>(/discord-presence hide)"}
     H -- "yes" --> PP["private project<br/>no button · no branch"]
     H -- "no" --> O{"git origin<br/>on GitHub?"}
-    O -- "no" --> N["folder name<br/>no button"]
+    O -- "no" --> ST{"Auto-hide set to all but<br/>public GitHub repos?"}
+    ST -- "yes" --> PP
+    ST -- "no (default)" --> N["folder name<br/>no button"]
     O -- "yes" --> API{"anonymous GitHub API"}
     API -- "public (200)" --> NB["folder name<br/>+ View on GitHub"]
-    API -- "private (404)<br/>or unknown (offline, rate limit)" --> AH{"Auto-hide private repos<br/>on? (default)"}
-    AH -- "yes" --> PP
-    AH -- "no" --> N
+    API -- "private (404)<br/>or unknown (offline, rate limit)" --> AH{"Auto-hide set<br/>to nothing?"}
+    AH -- "no (default)" --> PP
+    AH -- "yes" --> N
     N & NB --> BRQ{"Git branch shown<br/>for this project?"}
     BRQ -- "yes" --> NBR["name @ branch"]
     BRQ -- "no" --> NN["name"]
@@ -313,7 +315,7 @@ Press Tab after `/discord-presence ` to pick a subcommand from a list with short
 │      Enter switches between global defaults and…    │
 │    This project: visible                            │
 │    Presence: on                                     │
-│    Auto-hide private repos: on                      │
+│    Auto-hide: private GitHub repos                  │
 │    Model, effort & logo: shown                      │
 │    GitHub button: shown                             │
 │    Git branch: hidden                               │
@@ -328,8 +330,8 @@ Press Tab after `/discord-presence ` to pick a subcommand from a list with short
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Presence | on | Show omp activity on Discord, for every session. |
-| This project | visible | Show the folder name, or `private project` (same as `hide` / `show`). Shows `hidden (private repo)` when auto-hidden. |
-| Auto-hide private repos | on | `private project` when `origin` is a private GitHub repo, or its visibility can't be checked. |
+| This project | visible | Show the folder name, or `private project` (same as `hide` / `show`). Shows `hidden (auto-hide)` when auto-hidden. |
+| Auto-hide | private GitHub repos | Which projects show as `private project` on their own: private GitHub repos (or when the visibility can't be checked), all but public GitHub repos, or nothing. |
 | Model, effort & logo | shown | When hidden, the model, its effort and the model logo are left out; the logo would reveal the model's maker. |
 | GitHub button | shown | The **View on GitHub** button for public repos. |
 | Git branch | hidden | Append `@ <branch>` to the project name. The repo's `HEAD` is only watched while this is on. |
@@ -414,13 +416,15 @@ With `omp --profile <name>`, that is the profile's agent directory (`~/.omp/prof
   "awayMinutes": 15,
   "clearMinutes": 0,
   "timer": "prompt",
-  "autoHidePrivate": true,
+  "autoHide": "private",
   "showBranch": false,
   "projects": {
     "/home/me/work/client-app": { "showModel": false, "showButton": false }
   }
 }
 ```
+
+`autoHide` is `"private"`, `"strict"` (all but public GitHub repos) or `"off"`.
 
 If you edit the file by hand and it stops being valid JSON, the last valid settings stay in force and nothing overwrites it until you fix it.
 

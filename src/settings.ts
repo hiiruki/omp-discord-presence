@@ -13,6 +13,13 @@ export type DisplaySetting = (typeof DISPLAY_SETTINGS)[number];
 export type DisplaySettings = Record<DisplaySetting, boolean>;
 export type ProjectOverrides = Partial<DisplaySettings>;
 
+/**
+ * Which projects show as "private project" without being hidden by hand: private (or unverifiable) GitHub repos,
+ * everything that isn't a public GitHub repo, or none.
+ */
+export const AUTO_HIDE_MODES = ["private", "strict", "off"] as const;
+export type AutoHide = (typeof AUTO_HIDE_MODES)[number];
+
 export type Settings = {
 	enabled: boolean;
 	/** Absolute project paths whose name is never sent to Discord (subdirectories included). */
@@ -29,8 +36,7 @@ export type Settings = {
 	clearMinutes: number;
 	/** What the elapsed timer counts from: the latest prompt, or the session start. */
 	timer: "prompt" | "session";
-	/** Show "private project" when origin is a private (or unverifiable) GitHub repo. */
-	autoHidePrivate: boolean;
+	autoHide: AutoHide;
 	/** Opt-in: append the current git branch to the project name. */
 	showBranch: boolean;
 	/** Per-project overrides of the display settings, keyed by absolute path (subdirectories included). */
@@ -46,7 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	awayMinutes: 15,
 	clearMinutes: 0,
 	timer: "prompt",
-	autoHidePrivate: true,
+	autoHide: "private",
 	showBranch: false,
 	projects: {},
 };
@@ -114,6 +120,12 @@ const parseProjects = (value: unknown): Settings["projects"] => {
 	return projects;
 };
 
+const parseAutoHide = ({ autoHide, autoHidePrivate }: Record<string, unknown>): AutoHide => {
+	// Before 0.6.0 this was the boolean autoHidePrivate.
+	if (autoHide === undefined) return autoHidePrivate === false ? "off" : "private";
+	return AUTO_HIDE_MODES.find((mode) => mode === autoHide) ?? "strict"; // a typo must not reveal anything
+};
+
 const parseMinutes = (value: unknown, fallback: number) =>
 	typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 
@@ -129,7 +141,7 @@ const readSettingsFile = (): Settings | undefined => {
 			showContext: parsed.showContext === true,
 			showModel: parsed.showModel !== false,
 			showButton: parsed.showButton !== false,
-			autoHidePrivate: parsed.autoHidePrivate !== false,
+			autoHide: parseAutoHide(parsed),
 			showBranch: parsed.showBranch === true,
 			projects: parseProjects(parsed.projects),
 			timer: parsed.timer === "session" ? "session" : "prompt",

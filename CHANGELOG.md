@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Strict auto-hide:** set **Auto-hide** in `/discord-presence settings` to *all but public GitHub repos*, and every other project shows as `private project`: repos on GitLab, Bitbucket or GitHub Enterprise, SSH host aliases, and folders without git.
+
+### Changed
+
+- **Auto-hide private repos** is now **Auto-hide**, with three choices: private GitHub repos (default, as before), all but public GitHub repos, or nothing. Your current choice is kept. Restart every open omp session after updating: one still on an older version drops the new choice when it saves a setting.
+
 ## [0.5.4] - 2026-12-27
 
 ### Security

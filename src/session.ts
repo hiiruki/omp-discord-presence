@@ -87,13 +87,16 @@ export class PresenceSession {
 		return displaySettingsFor(this.settings, this.project.cwd);
 	}
 
-	/** Hidden without the user asking for it, because the repo is or may be private. */
-	get autoHidden(): boolean {
-		return this.settings.autoHidePrivate && "mayBePrivate" in this.project.repo && this.project.repo.mayBePrivate === true;
+	/** Why the project is hidden without the user asking for it; undefined when it isn't. */
+	get autoHideReason(): string | undefined {
+		const { repo } = this.project;
+		if ("url" in repo) return undefined;
+		const { autoHide } = this.settings;
+		return autoHide === "strict" || (autoHide === "private" && repo.mayBePrivate) ? repo.reason : undefined;
 	}
 
 	get hidden(): boolean {
-		return isProjectHidden(this.project.cwd, this.settings.hiddenProjects) || this.autoHidden;
+		return isProjectHidden(this.project.cwd, this.settings.hiddenProjects) || this.autoHideReason !== undefined;
 	}
 
 	get status(): StatusDetail["status"] {
