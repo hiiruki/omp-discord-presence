@@ -20,27 +20,26 @@ jobs:
     name: Publish to npm
     needs: check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: npm
     permissions:
       contents: write # create the GitHub release
       id-token: write # npm trusted publishing (OIDC) and provenance
 
+    # This job can publish, so it runs no third-party code: no dependencies are installed, and nothing needs building.
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
+      # Node 24 comes with npm 11.5.1 or newer, which trusted publishing needs.
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-
-      # Trusted publishing needs npm 11.5.1 or newer.
-      - name: Update npm
-        run: npm install -g npm@latest
+          package-manager-cache: false
 
       - name: Check the tag matches package.json
         run: |
@@ -57,9 +56,6 @@ jobs:
             echo "::error::CHANGELOG.md has no ## [${GITHUB_REF_NAME#v}] section"
             exit 1
           fi
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
 
       # No token: npm authenticates this workflow through its trusted publisher settings and adds provenance.
       - name: Publish
